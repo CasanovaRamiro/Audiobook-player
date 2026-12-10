@@ -5,6 +5,8 @@ import SwiftUI
 struct PlayerView: View {
     let playback: PlaybackController
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.layoutDirection) private var layoutDirection
+    @GestureState private var scrubPreview: TimeInterval? = nil
 
     var body: some View {
         NavigationStack {
@@ -29,6 +31,7 @@ struct PlayerView: View {
                     case .ready:
                         progress
                         controls
+                        longerSkips
                         if let issue = playback.issue {
                             Text(issue)
                                 .foregroundStyle(.red)
@@ -53,14 +56,13 @@ struct PlayerView: View {
     }
 
     private var progress: some View {
-        VStack(spacing: 8) {
+        let position = scrubPreview ?? playback.position
+        return VStack(spacing: 0) {
             if let duration = playback.duration {
-                ProgressView(value: playback.position, total: duration)
-                    .accessibilityLabel("Listening position")
-                    .accessibilityValue("\(audiobookTime(playback.position)) of \(audiobookTime(duration))")
+                seekBar(position: position, duration: duration)
             }
             HStack {
-                Text(audiobookTime(playback.position))
+                Text(audiobookTime(position))
                 Spacer()
                 if let duration = playback.duration {
                     Text(audiobookTime(duration))
@@ -72,6 +74,73 @@ struct PlayerView: View {
         }
     }
 
+    private func seekBar(position: TimeInterval, duration: TimeInterval) -> some View {
+        let thumbSize: CGFloat = 16
+        return GeometryReader { geometry in
+            let trackWidth = max(1, geometry.size.width - thumbSize)
+            let offset = trackWidth * (position / duration)
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(.quaternary)
+                    .frame(height: 4)
+                    .padding(.horizontal, thumbSize / 2)
+                Capsule()
+                    .fill(.tint)
+                    .frame(width: offset, height: 4)
+                    .padding(.leading, thumbSize / 2)
+                Circle()
+                    .fill(.tint)
+                    .frame(width: thumbSize, height: thumbSize)
+                    .padding(.leading, offset)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($scrubPreview) { value, preview, _ in
+                        guard isScrubGesture(value) else {
+                            preview = nil
+                            return
+                        }
+                        preview = scrubPosition(at: value.location.x - geometry.frame(in: .global).minX,
+                                                inset: thumbSize / 2, width: trackWidth,
+                                                duration: duration)
+                    }
+                    .onEnded { value in
+                        guard isScrubGesture(value) else { return }
+                        playback.seek(to: scrubPosition(at: value.location.x - geometry.frame(in: .global).minX,
+                                                        inset: thumbSize / 2,
+                                                        width: trackWidth, duration: duration))
+                    }
+            )
+        }
+        .frame(height: 44)
+        .accessibilityElement()
+        .accessibilityLabel("Listening position")
+        .accessibilityValue("\(audiobookTime(position)) of \(audiobookTime(duration))")
+        .accessibilityAdjustableAction { direction in
+            let step = max(PlaybackTime.skipInterval, duration / 20)
+            switch direction {
+            case .increment: playback.skip(by: step)
+            case .decrement: playback.skip(by: -step)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func isScrubGesture(_ value: DragGesture.Value) -> Bool {
+        let horizontal = abs(value.translation.width)
+        let vertical = abs(value.translation.height)
+        return vertical < 10 || horizontal > vertical
+    }
+
+    private func scrubPosition(at x: CGFloat, inset: CGFloat, width: CGFloat, duration: TimeInterval) -> TimeInterval {
+        let fraction = (x - inset) / width
+        let progress = layoutDirection == .rightToLeft ? 1 - fraction : fraction
+        return PlaybackTime.clamp(progress * duration, duration: duration)
+    }
+
     private var controls: some View {
         HStack(spacing: 24) {
             Button {
@@ -80,6 +149,7 @@ struct PlayerView: View {
                 Image(systemName: "gobackward.15")
                     .font(.title2)
                     .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Back 15 seconds")
 
@@ -100,9 +170,35 @@ struct PlayerView: View {
                 Image(systemName: "goforward.15")
                     .font(.title2)
                     .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Forward 15 seconds")
         }
+    }
+
+    private var longerSkips: some View {
+        Grid(horizontalSpacing: 16, verticalSpacing: 8) {
+            GridRow {
+                skipButton("−1 min", by: -60, accessibilityLabel: "Back 1 minute")
+                skipButton("+1 min", by: 60, accessibilityLabel: "Forward 1 minute")
+            }
+            GridRow {
+                skipButton("−5 min", by: -300, accessibilityLabel: "Back 5 minutes")
+                skipButton("+5 min", by: 300, accessibilityLabel: "Forward 5 minutes")
+            }
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private func skipButton(_ title: LocalizedStringKey, by offset: TimeInterval,
+                            accessibilityLabel: LocalizedStringKey) -> some View {
+        Button {
+            playback.skip(by: offset)
+        } label: {
+            Text(title)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel(accessibilityLabel)
     }
 }
 

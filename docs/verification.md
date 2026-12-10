@@ -1,5 +1,30 @@
 # Verify Audiobook Player
 
+## Playback navigation, 2026-12-10
+
+The feature branch `codex/feature-2-playback-navigation` adds in-app tap and drag seeking, a time preview during dragging, and backward and forward 1-minute and 5-minute buttons. Existing 15-second buttons and system remote commands remain unchanged.
+
+All five core tests passed. Unsigned simulator and device builds passed using the commands below. Both final builds include the fixed global gesture coordinates. Project and plist lint passed. Independent source review approved the revised gesture handling.
+
+Agent-observed simulator checks used synthetic ten-hour and 45-second M4B files. The ten-hour fixture was generated with the following command and staged directly in the test simulator's catalog. This run does not verify long-file import performance.
+
+```sh
+ffmpeg -hide_banner -loglevel error -f lavfi -i anullsrc=r=8000:cl=mono \
+  -t 36000 -c:a aac -b:a 8k -movflags +faststart /private/tmp/navigation-ten-hours.m4b
+```
+
+- Tapping the ten-hour midpoint reached 5:00:00.
+- Horizontal dragging reached about 7:30 and 2:30 in the initial feature build.
+- All six skip buttons moved by their labeled intervals around the midpoint.
+- In the final simulator build, a five-minute jump and midpoint tap preserved playing state. Time continued advancing afterward. Pause worked afterward.
+- Paused seeks stayed paused. Termination, an in-place simulator update, and reopening restored the saved five-hour position.
+- In the final simulator build, five-minute skips clamped to 0:00 and 0:45. A one-minute forward skip clamped to 0:45.
+- Accessibility exposes the timeline as an adjustable listening-position control with a spoken elapsed and total time. VoiceOver interaction and larger-text layout still need live checks.
+
+The initial gesture captured vertical swipes starting on the timeline and sought accidentally. The fix permits simultaneous scrolling, rejects predominantly vertical gestures, and measures displacement in global coordinates. Source review approved it. The UI tool subsequently failed coordinate input with `noWindowsAvailable` and screen-capture errors. Final horizontal-drag and vertical-scroll regression checks remain pending. A vertical excursion that returns within the tap tolerance before release can still count as a tap; this is a known minor interaction edge.
+
+Before merging, verify tap, horizontal drag, vertical scrolling from the timeline, and time preview on the iPhone. Test 15-second, 1-minute, and 5-minute skips at both ends. Confirm lock-screen controls still offer their existing 15-second skips. No physical-device acceptance of this feature is claimed.
+
 ## Current checkpoint
 
 On 2026-12-10, the parent independently ran all five core behavior tests successfully after the interrupted-import recovery fix. Independent source review approved the fix with no remaining blocking source findings. Project and plist lint, scheme XML, and Swift syntax checks passed.

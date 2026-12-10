@@ -1,5 +1,7 @@
 # Continue this project
 
+Latest work, 2026-12-10: playback navigation is implemented on `codex/feature-2-playback-navigation`, based on merged `origin/main`. The owner requested a PR to `main`. It adds in-app tap/drag seeking and ±1-minute/±5-minute skips while retaining ±15-second and system controls. Read the playback-navigation section of `docs/verification.md` for observed checks and pending final drag/vertical-scroll verification. The prior checkpoint below remains historical context.
+
 Checkpoint dated 2026-12-10. Work is on `feat/offline-player`; continue from that branch in this folder. The intended remote is `origin/feat/offline-player`. Verify its upstream and clean working tree with `git status --short --branch`. No merge or release is part of this handoff.
 
 ## Goal and decisions
