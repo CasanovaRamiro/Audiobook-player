@@ -25,9 +25,9 @@ The complete plugin is installed without file edits, including skills, scripts, 
 
 Only model identifiers advertised by this session are configured. No Claude models, external model providers, or invented Codex agent types are configured. Multi-model review has reduced diversity. Cross-family judging can remain unavailable. Four slots allow the parent and three children. Model and effort overrides require a fresh-context child. Recheck capabilities in new sessions.
 
-Shell tools, Git, Node, Python, jq, pnpm, and GitHub CLI were found. Planning and Markdown workflows require no extra packages. GitHub CLI authentication and PR capabilities were not tested. Bun and the bundled PR-watcher packages are deferred until PR monitoring or shipping is needed. Formal verifiers, hosting CLIs, application packages, and optional integrations are deferred. No application technology has been selected.
+Shell tools, Git, Node, Python, jq, pnpm, and GitHub CLI were found. Planning and Markdown workflows require no extra packages. GitHub CLI authentication was later confirmed for the repository setup push. Bun and the bundled PR-watcher packages are deferred until PR monitoring or shipping is needed. Formal verifiers, hosting CLIs, and optional integrations remain deferred. Swift and SwiftUI were subsequently approved in `docs/implementation-plan.md`.
 
-The session exposes no `update_plan` tool. Use Pstack's Markdown checklist fallback for workflow execution. Browser automation and computer-use tools are exposed, but have not been tested for this project. Choose and verify an application driver after the product is defined.
+The setup session exposes no `update_plan` tool. Use Pstack's Markdown checklist fallback for workflow execution when that remains true. Native computer use was subsequently exercised through Device Hub for the simulator journey documented in `docs/verification.md`. Recheck tool availability in each session.
 
 ## Repeat installation checks
 
@@ -41,16 +41,18 @@ sh ~/.codex/plugins/cache/pstack-claude/pstack/0.9.185/skills/setup-pstack/scrip
 
 Expected results are installed and enabled version `0.9.185`, the commit and tag above, no distribution differences, and `sheet ok`. Sheet validation checks syntax and role coverage. It does not prove model dispatch or account access.
 
-Observed during installation: all five checks above passed. All 69 skill files had `name` and `description` metadata. The required `poteto-mode`, `setup-pstack`, `architect`, `arena`, and `interrogate` files exist. Running the routing script directly exited successfully and emitted the expected Pstack instruction. The playbook checker reported that neither project nor user playbooks exist. These are installation and script checks only. Native discovery, trusted startup delivery, model dispatch, and an actual delegated workflow have not been tested.
+Observed during installation: all five checks above passed. All 69 skill files had `name` and `description` metadata. The required `poteto-mode`, `setup-pstack`, `architect`, `arena`, and `interrogate` files exist. Running the routing script directly exited successfully and emitted the expected Pstack instruction. The playbook checker reported that neither project nor user playbooks exist. These were installation and script checks only. Later discovery, startup-delivery observations, and workflow results are recorded below.
 
-## Native discovery and workflow test
+## Native discovery and workflow test procedure
 
-Installation checks do not establish native skill discovery in the current chat. Its initial skill catalog contains no Pstack entries. Reading installed files directly does not prove discovery. A direct shell invocation of the hook does not prove Codex trusted or delivered it.
+This is the original onboarding procedure. It has since been exercised as recorded under **Workflow test result, 2026-12-10**. Do not restart product discovery or request initial stack approval again when resuming this project. Read `docs/handoff.md` for the current checkpoint.
+
+Installation checks alone do not establish native skill discovery. The initial chat catalog contained no Pstack entries. The later catalog update exposed Pstack's namespaced skills, including `poteto-mode` and `setup-pstack`. Reading installed files directly does not prove discovery. A direct shell invocation of the hook does not prove Codex trusted or delivered it.
 
 1. Start a new Codex CLI session in this directory with `codex`, or restart the desktop app and open a new chat in this project.
 2. In the CLI, enter `/skills` and confirm Pstack's `poteto-mode` and `setup-pstack`. Typing `$poteto-mode` should offer the namespaced `$pstack:poteto-mode` entry.
 3. Enter `/hooks`. Review and trust Pstack's SessionStart hook. It runs `hooks/session-start.sh codex`, which reads the model sheet and emits the bundled routing instruction. Restart the session after trust so startup delivery can be checked.
-4. Run the continuation prompt below. Verify skill loading, a read-only investigation, and an actual delegated result separately. Record which model ran. Do not treat a registry entry as a workflow test. No application build or test can run yet.
+4. For a fresh installation, run the onboarding prompt below. Verify skill loading, a read-only investigation, and an actual delegated result separately. Record which model ran. Do not treat a registry entry as a workflow test. The prompt describes the original pre-implementation checkpoint.
 
 Continuation prompt:
 
@@ -61,3 +63,13 @@ Continue Pstack onboarding in /Users/ramirocasanova/code/personal/Audiobook-play
 ## Update procedure
 
 Choose a specific published release and inspect its changes, manifests, scripts, and dependency changes first. Keep customizations in project files. Record the old and new tag and commit. With other Pstack sessions closed, remove only the `pstack-claude` marketplace registration and register it again with `--ref NEW_TAG`, then run `codex plugin add pstack@pstack-claude --json`. Check the CLI's help again before updating. If it retains the old installed version, use `codex plugin remove pstack@pstack-claude` and reinstall from the newly pinned marketplace. Never edit the plugin cache. Repeat the installation checks with the new version, restart, recheck discovery and hook trust, and run the workflow test. Update this document with actual results. Keep the old pin available for rollback. A marketplace refresh alone is not evidence that the plugin upgraded.
+
+## Workflow test result, 2026-12-10
+
+Passed an explicitly invoked `poteto-mode` Investigation workflow about this project's approval and verification rules. Used the Markdown checklist fallback in `.audit/pstack-validation.todo.md` because this session has no `update_plan` tool.
+
+Dispatched `/root/pstack_workflow_test` with `fork_turns: "none"`, model `gpt-6.2-sol`, and `reasoning_effort: "low"`. The model comes from the configured `swarm workers` row. Routine effort was lowered from `high` under poteto-mode's effort policy. The fresh-context delegate read the installed worker rules, poteto-mode, Codex mapping, Investigation playbook, and project documents. It returned the required explanation with file citations. The parent checked its approval, first-slice, verification, and unresolved-product claims against `AGENTS.md` and `docs/project-brief.md`.
+
+Observed passes: namespaced skills in the host catalog, explicit workflow execution, fresh-context delegation on one configured model, and correct cited output. Installation registry and model-sheet checks were repeated successfully. No application files or dependencies were created.
+
+At the workflow-test checkpoint, trusted hook delivery, other model identifiers, multi-model panels, cross-provider review, and application verification were not established. The Pstack routing mandate was subsequently delivered in session context during resume. Persistent hook trust settings were not independently inspected. Project AGENTS.md also supplies the default workflow instruction. The test requested read-only behavior; the delegate did not have an enforced read-only sandbox. This is a workflow smoke test, not full coverage of Pstack's playbooks.

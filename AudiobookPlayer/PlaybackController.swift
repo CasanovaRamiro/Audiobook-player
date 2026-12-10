@@ -1,0 +1,293 @@
+import AVFoundation
+import AudiobookCore
+import Foundation
+import MediaPlayer
+import Observation
+
+@MainActor
+@Observable
+final class PlaybackController {
+    enum Selection {
+        case none
+        case loading(Book)
+        case ready(Book)
+        case failed(Book, String)
+
+        var book: Book? {
+            switch self {
+            case .none: nil
+            case .loading(let book), .ready(let book), .failed(let book, _): book
+            }
+        }
+    }
+
+    private(set) var selection: Selection = .none
+    private(set) var position: TimeInterval = 0
+    private(set) var duration: TimeInterval?
+    private(set) var isPlaying = false
+    private(set) var issue: String?
+
+    private let library: LibraryStore
+    private let player = AVPlayer()
+    @ObservationIgnored private var itemID = UUID()
+    @ObservationIgnored private var seekID: UUID?
+    @ObservationIgnored private var nextSave = ContinuousClock.now
+    @ObservationIgnored private var statusObservation: NSKeyValueObservation?
+    @ObservationIgnored private var rateObservation: NSKeyValueObservation?
+    @ObservationIgnored private var timeObservation: Any?
+    @ObservationIgnored private var endObservation: (any NSObjectProtocol)?
+    @ObservationIgnored private var commands: [(command: MPRemoteCommand, target: Any)] = []
+
+    init(library: LibraryStore) {
+        self.library = library
+        timeObservation = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 1, preferredTimescale: 600),
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updatePosition() }
+        }
+        rateObservation = player.observe(\.timeControlStatus, options: .new) { @Sendable [weak self] _, _ in
+            Task { @MainActor in self?.playbackStatusChanged() }
+        }
+        registerRemoteCommands()
+        setRemoteCommandsEnabled(false)
+    }
+
+    isolated deinit {
+        if let timeObservation { player.removeTimeObserver(timeObservation) }
+        if let endObservation { NotificationCenter.default.removeObserver(endObservation) }
+        for (command, target) in commands {
+            command.removeTarget(target)
+        }
+    }
+
+    func open(_ book: Book) {
+        if selection.book?.id == book.id {
+            switch selection {
+            case .ready, .loading: return
+            case .none, .failed: break
+            }
+        }
+
+        if isPlaying || seekID != nil || issue != nil { saveProgress() }
+        resetPlayer()
+        selection = .loading(book)
+        position = book.position
+        duration = book.duration
+
+        do {
+            let url = try library.audioURL(for: book)
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                fail(book, message: "The saved audio file is missing. Import it again from Files.")
+                return
+            }
+            let item = AVPlayerItem(url: url)
+            let observedID = itemID
+            statusObservation = item.observe(\.status, options: [.initial, .new]) { @Sendable [weak self] _, _ in
+                Task { @MainActor in self?.itemStatusChanged(id: observedID) }
+            }
+            endObservation = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: item,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.finishPlayback(id: observedID) }
+            }
+            player.replaceCurrentItem(with: item)
+        } catch {
+            fail(book, message: error.localizedDescription)
+        }
+    }
+
+    func togglePlayback() {
+        if isPlaying { pause() } else { play() }
+    }
+
+    func skip(by offset: TimeInterval) {
+        guard case .ready = selection else { return }
+        refreshPosition()
+        seek(to: position + offset)
+    }
+
+    func saveProgress() {
+        guard case let .ready(book) = selection else { return }
+        refreshPosition()
+        do {
+            try library.saveProgress(for: book.id, position: position, duration: duration ?? 0)
+            issue = nil
+        } catch {
+            issue = "Listening progress could not be saved."
+        }
+        nextSave = .now.advanced(by: .seconds(5))
+    }
+
+    private func itemStatusChanged(id: UUID) {
+        guard id == itemID, let item = player.currentItem, let book = selection.book else { return }
+        if item.status == .failed {
+            saveProgress()
+            fail(book, message: item.error?.localizedDescription ?? "This audiobook could not be played.")
+            return
+        }
+        guard item.status == .readyToPlay, case .loading = selection, seekID == nil else { return }
+        duration = PlaybackTime.knownDuration(item.duration.seconds) ?? book.duration
+        position = PlaybackTime.clamp(book.position, duration: duration)
+        if position > 0 {
+            seek(to: position)
+        } else {
+            markReady(book)
+        }
+    }
+
+    private func markReady(_ book: Book) {
+        selection = .ready(book)
+        setRemoteCommandsEnabled(true)
+    }
+
+    private func seek(to requestedPosition: TimeInterval) {
+        guard let item = player.currentItem else { return }
+        let request = UUID()
+        seekID = request
+        position = PlaybackTime.clamp(requestedPosition, duration: duration)
+        let time = CMTime(seconds: position, preferredTimescale: 600)
+        item.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { @Sendable [weak self] finished in
+            Task { @MainActor in self?.finishSeek(request, finished: finished) }
+        }
+    }
+
+    private func finishSeek(_ request: UUID, finished: Bool) {
+        guard seekID == request else { return }
+        seekID = nil
+        switch selection {
+        case .loading(let book):
+            if finished {
+                markReady(book)
+            } else {
+                fail(book, message: "The saved listening position could not be restored.")
+            }
+        case .ready:
+            saveProgress()
+            if isPlaying, player.timeControlStatus == .paused { isPlaying = false }
+            if !finished { issue = "The audiobook could not skip to that position." }
+            updateNowPlaying()
+        case .none, .failed:
+            break
+        }
+    }
+
+    private func play() {
+        guard case .ready = selection, !isPlaying else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio)
+            try session.setActive(true)
+        } catch {
+            issue = "Audio playback could not start. Try again."
+            return
+        }
+
+        refreshPosition()
+        if let duration, position >= duration { seek(to: 0) }
+        issue = nil
+        isPlaying = true
+        nextSave = .now.advanced(by: .seconds(5))
+        player.play()
+        updateNowPlaying()
+    }
+
+    private func pause() {
+        guard case .ready = selection else { return }
+        player.pause()
+        isPlaying = false
+        saveProgress()
+        updateNowPlaying()
+    }
+
+    private func playbackStatusChanged() {
+        guard case .ready = selection else { return }
+        if isPlaying, seekID == nil, player.timeControlStatus == .paused {
+            isPlaying = false
+            saveProgress()
+        }
+        updateNowPlaying()
+    }
+
+    private func finishPlayback(id: UUID) {
+        guard id == itemID, case .ready = selection, seekID == nil else { return }
+        pause()
+    }
+
+    private func fail(_ book: Book, message: String) {
+        resetPlayer()
+        selection = .failed(book, message)
+    }
+
+    private func resetPlayer() {
+        itemID = UUID()
+        seekID = nil
+        statusObservation = nil
+        if let endObservation { NotificationCenter.default.removeObserver(endObservation) }
+        endObservation = nil
+        player.pause()
+        player.currentItem?.cancelPendingSeeks()
+        player.replaceCurrentItem(with: nil)
+        isPlaying = false
+        issue = nil
+        setRemoteCommandsEnabled(false)
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    private func refreshPosition() {
+        guard seekID == nil else { return }
+        let time = player.currentTime().seconds
+        if time.isFinite { position = PlaybackTime.clamp(time, duration: duration) }
+    }
+
+    private func updatePosition() {
+        guard case .ready = selection, seekID == nil else { return }
+        refreshPosition()
+        if isPlaying, .now >= nextSave { saveProgress() }
+    }
+
+    private func updateNowPlaying() {
+        guard case let .ready(book) = selection else { return }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: book.title,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
+            MPNowPlayingInfoPropertyPlaybackRate: player.rate,
+        ]
+        if let duration { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func registerRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        let interval = PlaybackTime.skipInterval
+        center.skipBackwardCommand.preferredIntervals = [NSNumber(value: interval)]
+        center.skipForwardCommand.preferredIntervals = [NSNumber(value: interval)]
+        center.previousTrackCommand.isEnabled = false
+        center.nextTrackCommand.isEnabled = false
+        register(center.playCommand) { $0.play() }
+        register(center.pauseCommand) { $0.pause() }
+        register(center.togglePlayPauseCommand) { $0.togglePlayback() }
+        register(center.skipBackwardCommand) { $0.skip(by: -interval) }
+        register(center.skipForwardCommand) { $0.skip(by: interval) }
+    }
+
+    private func register(
+        _ command: MPRemoteCommand,
+        action: @escaping @MainActor @Sendable (PlaybackController) -> Void
+    ) {
+        let target = command.addTarget { @Sendable [weak self] _ in
+            Task { @MainActor in
+                if let self { action(self) }
+            }
+            return .success
+        }
+        commands.append((command, target))
+    }
+
+    private func setRemoteCommandsEnabled(_ enabled: Bool) {
+        for (command, _) in commands { command.isEnabled = enabled }
+    }
+}
