@@ -27,7 +27,7 @@ Only model identifiers advertised by this session are configured. No Claude mode
 
 Shell tools, Git, Node, Python, jq, pnpm, and GitHub CLI were found. Planning and Markdown workflows require no extra packages. GitHub CLI authentication was later confirmed for the repository setup push. Bun and the bundled PR-watcher packages are deferred until PR monitoring or shipping is needed. Formal verifiers, hosting CLIs, and optional integrations remain deferred. Swift and SwiftUI were subsequently approved in `docs/implementation-plan.md`.
 
-The session exposes no `update_plan` tool. Use Pstack's Markdown checklist fallback for workflow execution. Browser automation and computer-use tools are exposed, but have not been tested for this project. Choose and verify an application driver after the product is defined.
+The setup session exposes no `update_plan` tool. Use Pstack's Markdown checklist fallback for workflow execution when that remains true. Native computer use was subsequently exercised through Device Hub for the simulator journey documented in `docs/verification.md`. Recheck tool availability in each session.
 
 ## Repeat installation checks
 
@@ -41,16 +41,18 @@ sh ~/.codex/plugins/cache/pstack-claude/pstack/0.9.185/skills/setup-pstack/scrip
 
 Expected results are installed and enabled version `0.9.185`, the commit and tag above, no distribution differences, and `sheet ok`. Sheet validation checks syntax and role coverage. It does not prove model dispatch or account access.
 
-Observed during installation: all five checks above passed. All 69 skill files had `name` and `description` metadata. The required `poteto-mode`, `setup-pstack`, `architect`, `arena`, and `interrogate` files exist. Running the routing script directly exited successfully and emitted the expected Pstack instruction. The playbook checker reported that neither project nor user playbooks exist. These are installation and script checks only. Native discovery, trusted startup delivery, model dispatch, and an actual delegated workflow have not been tested.
+Observed during installation: all five checks above passed. All 69 skill files had `name` and `description` metadata. The required `poteto-mode`, `setup-pstack`, `architect`, `arena`, and `interrogate` files exist. Running the routing script directly exited successfully and emitted the expected Pstack instruction. The playbook checker reported that neither project nor user playbooks exist. These were installation and script checks only. Later discovery, startup-delivery observations, and workflow results are recorded below.
 
-## Native discovery and workflow test
+## Native discovery and workflow test procedure
+
+This is the original onboarding procedure. It has since been exercised as recorded under **Workflow test result, 2026-12-10**. Do not restart product discovery or request initial stack approval again when resuming this project. Read `docs/handoff.md` for the current checkpoint.
 
 Installation checks alone do not establish native skill discovery. The initial chat catalog contained no Pstack entries. The later catalog update exposed Pstack's namespaced skills, including `poteto-mode` and `setup-pstack`. Reading installed files directly does not prove discovery. A direct shell invocation of the hook does not prove Codex trusted or delivered it.
 
 1. Start a new Codex CLI session in this directory with `codex`, or restart the desktop app and open a new chat in this project.
 2. In the CLI, enter `/skills` and confirm Pstack's `poteto-mode` and `setup-pstack`. Typing `$poteto-mode` should offer the namespaced `$pstack:poteto-mode` entry.
 3. Enter `/hooks`. Review and trust Pstack's SessionStart hook. It runs `hooks/session-start.sh codex`, which reads the model sheet and emits the bundled routing instruction. Restart the session after trust so startup delivery can be checked.
-4. Run the continuation prompt below. Verify skill loading, a read-only investigation, and an actual delegated result separately. Record which model ran. Do not treat a registry entry as a workflow test. No application build or test can run yet.
+4. For a fresh installation, run the onboarding prompt below. Verify skill loading, a read-only investigation, and an actual delegated result separately. Record which model ran. Do not treat a registry entry as a workflow test. The prompt describes the original pre-implementation checkpoint.
 
 Continuation prompt:
 

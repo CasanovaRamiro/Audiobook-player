@@ -3,8 +3,8 @@
 ## Confirmed requirements
 
 - Build a polished mobile audiobook player for the user's own iPhone 16. The sole initial user is the project owner.
-- The owner reports the iPhone is running iOS 27.2. Confirm compatible Xcode and SDK availability before implementation.
-- Use the owner's existing M4B audiobook files. The user believes M4B is their extension; confirm an actual file before promising compatibility.
+- The connected device is an iPhone 16 Pro running iOS 27.2.1. Xcode 27.2 is installed and builds the app.
+- Use the owner's existing M4B audiobook files. The owner confirmed successful import and playback of a real file on the iPhone.
 - The owner already has the files on a computer and transfers them to the iPhone using AirDrop. Acquiring or downloading audiobooks is outside the app's scope.
 - The files already play in an existing Apple app. The owner is unsure of its name, possibly iMovie, and finds its listening experience poor.
 - Playback must work offline after import.
@@ -30,15 +30,15 @@
 
 ## Unresolved decisions
 
-- Actual M4B codec, metadata, and protection compatibility remain untested. Existing playback in another app is encouraging but does not establish compatibility with our eventual player. File acquisition needs no further investigation.
+- The owner's imported M4B plays successfully on the iPhone. Broader codec, metadata, and protection compatibility remain untested. File acquisition needs no further investigation.
 - Does "close the app" mean backgrounding, explicitly swiping it away, or both? Background playback and restoring progress after termination are separate acceptance checks.
 - If deletion is added, does it remove only the app's copy? That behavior has been recommended but not explicitly confirmed.
 - Visual direction after the first working slice.
-- Technologies, architecture, hosting needs, and tooling remain unselected and require approval.
+- The initial stack and plan are approved below. Physical-device refresh preservation and airplane-mode acceptance remain unverified.
 
 ## Draft acceptance checks
 
-These translate the user's description into observable checks. They are not yet an approved implementation plan.
+These translate the user's description into observable checks. The approved implementation plan is in `docs/implementation-plan.md`; current results are in `docs/verification.md`.
 
 - Import a supported sample M4B from Files and find it in the library.
 - Play and pause the imported book.

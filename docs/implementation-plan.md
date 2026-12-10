@@ -1,6 +1,6 @@
 # Initial implementation proposal
 
-Status: approved by the owner on 2026-12-10. Application creation and initial implementation are authorized. Physical-device checks remain required before declaring P1 complete.
+Status: approved by the owner on 2026-12-10. P1 is implemented and the owner confirmed the main iPhone playback journey. Remaining P1 acceptance checks are listed in `docs/verification.md`. P2 and P3 have not started. See `docs/handoff.md` before resuming.
 
 ## Outcome and delivery order
 
@@ -29,10 +29,10 @@ The library store owns file import and durable metadata. One playback controller
 
 ## P1: first end-to-end slice
 
-- [ ] Dependency: owner approves this proposal; full Xcode is available; the device's iOS version and Apple signing team are confirmed.
+- [x] Dependency: owner approves this proposal; full Xcode is available; the device's iOS version and Apple signing team are confirmed.
 - [ ] Files: proposed `AudiobookPlayer.xcodeproj`, `AudiobookPlayer/` app entry, library model and store, playback controller, library and player views, audio configuration, focused `AudiobookPlayerTests/`, project verification guide, and AGENTS.md command updates. Exact paths are fixed when the project is created.
 - [ ] Change: import one supported real M4B, show it in a minimal library, play and pause, skip 15 seconds both ways, save progress, and resume after reopening. Include background playback and system lock-screen controls in this slice.
-- [ ] Unit checks: seek clamping, catalog round-trip, failed-import cleanup, and progress restoration. Assert observable results, not internal call sequences.
+- [x] Unit checks: seek clamping, catalog round-trip, failed-import cleanup, and progress restoration. Assert observable results, not internal call sequences.
 - [ ] Live check: on the owner's iPhone, import from Files, play, pause, skip, lock the phone, use system controls, reopen, and verify saved progress. Test offline and after explicit termination. Do not promise audio continues after the user explicitly terminates the app.
 - [ ] Performance check: use a representative long book. Establish first-build import and playback-start timings and observe peak memory with Xcode tools. Fail for crashes, full-file buffering, or a UI freeze during import. Agree numeric regression thresholds after measuring the first build; no trunk app baseline exists yet.
 - [ ] Evidence: save commands, test outcomes, and UI evidence. Record any physical-device checks that require the owner. Owner reviews the working slice before P2.
@@ -59,8 +59,8 @@ The library store owns file import and durable metadata. One playback controller
 
 ## Repeatable verification
 
-After project creation, establish a shared Xcode scheme and record tested `xcodebuild` build and test commands with an available simulator destination in AGENTS.md. Do not publish guessed commands as verified. Add a Pstack project verification skill when the real application and its driver exist. Simulator automation checks what it can; physical-device playback, lock-screen behavior, signing, and weekly refresh preservation require separate iPhone evidence. The current computer selects Command Line Tools rather than full Xcode, so no app build, test, or sample-file check has run.
+The shared Xcode scheme and verified core test and build commands are recorded in AGENTS.md. Full Xcode 27.2 is selected. Five Swift Testing tests and unsigned simulator and device builds passed. Simulator interaction and update-preservation checks passed. The owner confirmed the main physical playback journey. See `docs/verification.md` for evidence and pending checks. A project verification skill remains deferred; use the documented commands and acceptance procedure.
 
 ## Approval and open checks
 
-The owner approved the recommended native stack, local file/catalog storage, and P1 through P3 delivery plan on 2026-12-10. The owner reports iOS 27.2 on the iPhone 16. Confirm compatible Xcode and SDK availability before selecting deployment settings. Actual M4B compatibility, background media controls, persistence tolerance, import performance, and refresh preservation remain unproven. Use a five-second periodic progress save as the initial policy, plus saves on pause and lifecycle changes. Verify actual restore behavior before claiming a maximum-loss guarantee.
+The owner approved the recommended native stack, local file/catalog storage, and P1 through P3 delivery plan on 2026-12-10. The connected iPhone 16 Pro runs iOS 27.2.1. One real M4B and background media controls work according to the owner. Physical termination restoration, airplane-mode behavior, long-file import performance, and refresh preservation remain pending. Progress is saved periodically every five seconds and on pause and lifecycle changes. Simulator restoration passed; no maximum-loss guarantee has been established on the phone.

@@ -1,5 +1,6 @@
 # Project workflow
 
+- On a fresh chat, read `docs/handoff.md`, inspect `git status`, and follow its links before continuing implementation.
 - Use Pstack `poteto-mode` for substantial engineering work. Read its `SKILL.md` and Codex mapping, then follow the relevant playbook. Preserve these project rules when updating Pstack.
 - Clarify the problem, users, journeys, and acceptance criteria before implementation. Keep confirmed requirements, assumptions, and unresolved decisions separate in `docs/project-brief.md`.
 - Investigate technical questions. Ask the user about product choices. Do not infer the product from this folder's name or reuse another project's stack.
@@ -35,7 +36,17 @@ The session has four agent slots including the parent. Use at most three childre
 
 ## Verification commands
 
-Setup checks are in `docs/pstack-setup.md`. See `docs/verification.md` for the passing macOS core test runner, the pending Xcode build command, and the pending iPhone acceptance checks.
+Setup checks are in `docs/pstack-setup.md`. See `docs/verification.md` for core tests, build checks, and user-journey acceptance checks. Use full Xcode 27.2 at `/Applications/Xcode.app/Contents/Developer`.
+
+These commands passed on 2026-12-10. Core tests need local file-coordination access. The `--disable-sandbox` flag disables SwiftPM's package-manifest sandbox; it does not change Codex permissions.
+
+```sh
+swift test --disable-sandbox --scratch-path .build/xcode
+xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS' -derivedDataPath .build/device CODE_SIGNING_ALLOWED=NO build
+```
+
+Both builds above are unsigned compilation checks. They do not prove playback, lock-screen behavior, signing, or refresh preservation on an iPhone.
 
 These project and source checks pass with the Command Line Tools.
 
