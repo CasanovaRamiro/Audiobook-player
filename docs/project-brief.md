@@ -2,6 +2,22 @@
 
 ## Confirmed requirements
 
+- Build a polished mobile audiobook player for the user's own iPhone 16. The sole initial user is the project owner.
+- The owner reports the iPhone is running iOS 27.2. Confirm compatible Xcode and SDK availability before implementation.
+- Use the owner's existing M4B audiobook files. The user believes M4B is their extension; confirm an actual file before promising compatibility.
+- The owner already has the files on a computer and transfers them to the iPhone using AirDrop. Acquiring or downloading audiobooks is outside the app's scope.
+- The files already play in an existing Apple app. The owner is unsure of its name, possibly iMovie, and finds its listening experience poor.
+- Playback must work offline after import.
+- Install on the owner's phone for personal use. App Store and Play Store publication are not required.
+- Main journey: import an audiobook from the iPhone Files app, such as Downloads, listen, resume later, and delete it when no longer wanted.
+- First version: import, play, pause, skip backward 15 seconds, skip forward 15 seconds, and remember each book's playback position across app reopening.
+- Continue playback when the phone is locked or the app is in the background.
+- Show system playback information and controls on the lock screen, like the user's Spotify example.
+- The user wants a visually polished application and may feature it in a portfolio later.
+- Book renaming and deletion are optional conveniences, not priorities for the first working slice.
+- The owner does not have paid Apple Developer Program membership.
+- Weekly connection to the Mac to refresh a free development installation is acceptable, provided imported books and listening progress are preserved.
+- Preserve the library and per-book progress across normal in-place development-app refreshes. Verify this on the actual iPhone before treating the installation workflow as reliable.
 - Start with requirements discovery and Pstack's engineering workflow.
 - Obtain explicit approval of the initial technology choices and implementation plan before application creation.
 - Deliver a minimal end-to-end working slice, then small verified increments.
@@ -9,16 +25,31 @@
 
 ## Assumptions
 
-None about the product. The folder name does not establish a requirement.
+- Imported books remain available inside the app independently of the original file. This awaits confirmation.
+- Cloud sync, accounts, online audiobook catalogs, and purchases are unnecessary for the first version. This awaits confirmation.
 
 ## Unresolved decisions
 
-- Problem and current workaround.
-- Intended users and their context.
-- Main user journeys.
-- First useful version and its acceptance criteria.
-- Product constraints, technologies, architecture, hosting, and tooling.
+- Actual M4B codec, metadata, and protection compatibility remain untested. Existing playback in another app is encouraging but does not establish compatibility with our eventual player. File acquisition needs no further investigation.
+- Does "close the app" mean backgrounding, explicitly swiping it away, or both? Background playback and restoring progress after termination are separate acceptance checks.
+- If deletion is added, does it remove only the app's copy? That behavior has been recommended but not explicitly confirmed.
+- Visual direction after the first working slice.
+- Technologies, architecture, hosting needs, and tooling remain unselected and require approval.
+
+## Draft acceptance checks
+
+These translate the user's description into observable checks. They are not yet an approved implementation plan.
+
+- Import a supported sample M4B from Files and find it in the library.
+- Play and pause the imported book.
+- Skip 15 seconds in either direction, clamped to the book's beginning and end.
+- Lock the phone during playback and hear uninterrupted audio. Use system play, pause, and skip controls.
+- Leave and reopen the app and resume the same book near its saved position. Exact save frequency and tolerance remain undecided.
+- Reopen after explicit termination and recover saved progress. Continued audio after explicit termination is not promised.
+- After importing a locally available file, enable airplane mode and confirm playback, skips, and saved progress still work.
+- Import a book and save a known listening position. Install a refreshed development build over the existing app with the same app identity and signing team, without uninstalling it. Verify the book and position remain available. Repeat after provisioning expiry when practical; ordinary update success alone does not prove the expiry scenario.
+- Confirm deletion semantics before implementing the optional delete action.
 
 ## Approval record
 
-No application stack or implementation plan has been proposed or approved. No application files or dependencies have been created.
+The owner explicitly approved Swift, SwiftUI, Apple playback APIs, local file/catalog storage, and the working slice → reliability → visual polish sequence on 2026-12-10. See `docs/implementation-plan.md`. Application implementation is authorized. Device signing, physical installation, and verification depend on full Xcode and the owner's Apple account.

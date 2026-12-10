@@ -45,7 +45,7 @@ Observed during installation: all five checks above passed. All 69 skill files h
 
 ## Native discovery and workflow test
 
-Installation checks do not establish native skill discovery in the current chat. Its initial skill catalog contains no Pstack entries. Reading installed files directly does not prove discovery. A direct shell invocation of the hook does not prove Codex trusted or delivered it.
+Installation checks alone do not establish native skill discovery. The initial chat catalog contained no Pstack entries. The later catalog update exposed Pstack's namespaced skills, including `poteto-mode` and `setup-pstack`. Reading installed files directly does not prove discovery. A direct shell invocation of the hook does not prove Codex trusted or delivered it.
 
 1. Start a new Codex CLI session in this directory with `codex`, or restart the desktop app and open a new chat in this project.
 2. In the CLI, enter `/skills` and confirm Pstack's `poteto-mode` and `setup-pstack`. Typing `$poteto-mode` should offer the namespaced `$pstack:poteto-mode` entry.
@@ -61,3 +61,13 @@ Continue Pstack onboarding in /Users/ramirocasanova/code/personal/Audiobook-play
 ## Update procedure
 
 Choose a specific published release and inspect its changes, manifests, scripts, and dependency changes first. Keep customizations in project files. Record the old and new tag and commit. With other Pstack sessions closed, remove only the `pstack-claude` marketplace registration and register it again with `--ref NEW_TAG`, then run `codex plugin add pstack@pstack-claude --json`. Check the CLI's help again before updating. If it retains the old installed version, use `codex plugin remove pstack@pstack-claude` and reinstall from the newly pinned marketplace. Never edit the plugin cache. Repeat the installation checks with the new version, restart, recheck discovery and hook trust, and run the workflow test. Update this document with actual results. Keep the old pin available for rollback. A marketplace refresh alone is not evidence that the plugin upgraded.
+
+## Workflow test result, 2026-12-10
+
+Passed an explicitly invoked `poteto-mode` Investigation workflow about this project's approval and verification rules. Used the Markdown checklist fallback in `.audit/pstack-validation.todo.md` because this session has no `update_plan` tool.
+
+Dispatched `/root/pstack_workflow_test` with `fork_turns: "none"`, model `gpt-6.2-sol`, and `reasoning_effort: "low"`. The model comes from the configured `swarm workers` row. Routine effort was lowered from `high` under poteto-mode's effort policy. The fresh-context delegate read the installed worker rules, poteto-mode, Codex mapping, Investigation playbook, and project documents. It returned the required explanation with file citations. The parent checked its approval, first-slice, verification, and unresolved-product claims against `AGENTS.md` and `docs/project-brief.md`.
+
+Observed passes: namespaced skills in the host catalog, explicit workflow execution, fresh-context delegation on one configured model, and correct cited output. Installation registry and model-sheet checks were repeated successfully. No application files or dependencies were created.
+
+Not established: trusted hook delivery or automatic routing after startup, other model identifiers, multi-model panels, cross-provider review, and application verification. No automatic routing instruction was observed in this session's context. The project AGENTS.md supplies the default workflow instruction. Use the `/hooks` steps above to validate automatic startup delivery separately. The test requested read-only behavior; the delegate did not have an enforced read-only sandbox. This is a workflow smoke test, not full coverage of Pstack's playbooks.
