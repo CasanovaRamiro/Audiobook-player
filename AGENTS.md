@@ -5,7 +5,7 @@
 - Investigate technical questions. Ask the user about product choices. Do not infer the product from this folder's name or reuse another project's stack.
 - Compare suitable technology and architecture options after requirements are clear. Recommend the simplest sufficient option. Obtain explicit user approval of the initial stack and implementation plan before creating application files or installing application dependencies.
 - Build a minimal end-to-end working slice first. Continue in small increments, each with observable verification before the next increment.
-- Record exact development, test, lint, build, and user-journey verification commands here when they exist. No application commands exist yet. Do not invent passing checks.
+- Record exact development, test, lint, build, and user-journey verification commands here when they exist. Do not invent passing checks.
 - Use pnpm if JavaScript or TypeScript is approved. Other technologies remain open.
 - Keep project customizations outside the installed plugin. See `docs/pstack-setup.md` for release, checks, limitations, and updates.
 
@@ -35,4 +35,12 @@ The session has four agent slots including the parent. Use at most three childre
 
 ## Verification commands
 
-Setup checks are in `docs/pstack-setup.md`. Application verification commands are pending the approved stack and first working slice.
+Setup checks are in `docs/pstack-setup.md`. See `docs/verification.md` for the passing macOS core test runner, the pending Xcode build command, and the pending iPhone acceptance checks.
+
+These project and source checks pass with the Command Line Tools.
+
+```sh
+plutil -lint AudiobookPlayer.xcodeproj/project.pbxproj AudiobookPlayer/Info.plist
+DEVELOPER_DIR=/Library/Developer/CommandLineTools xmllint --noout AudiobookPlayer.xcodeproj/xcshareddata/xcschemes/AudiobookPlayer.xcscheme
+DEVELOPER_DIR=/Library/Developer/CommandLineTools swiftc -frontend -parse AudiobookPlayer/*.swift
+```
