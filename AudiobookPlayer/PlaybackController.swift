@@ -106,7 +106,12 @@ final class PlaybackController {
     func skip(by offset: TimeInterval) {
         guard case .ready = selection else { return }
         refreshPosition()
-        seek(to: position + offset)
+        seekCurrentItem(to: position + offset)
+    }
+
+    func seek(to position: TimeInterval) {
+        guard case .ready = selection, duration != nil else { return }
+        seekCurrentItem(to: position)
     }
 
     func saveProgress() {
@@ -132,7 +137,7 @@ final class PlaybackController {
         duration = PlaybackTime.knownDuration(item.duration.seconds) ?? book.duration
         position = PlaybackTime.clamp(book.position, duration: duration)
         if position > 0 {
-            seek(to: position)
+            seekCurrentItem(to: position)
         } else {
             markReady(book)
         }
@@ -143,7 +148,7 @@ final class PlaybackController {
         setRemoteCommandsEnabled(true)
     }
 
-    private func seek(to requestedPosition: TimeInterval) {
+    private func seekCurrentItem(to requestedPosition: TimeInterval) {
         guard let item = player.currentItem else { return }
         let request = UUID()
         seekID = request
@@ -167,7 +172,7 @@ final class PlaybackController {
         case .ready:
             saveProgress()
             if isPlaying, player.timeControlStatus == .paused { isPlaying = false }
-            if !finished { issue = "The audiobook could not skip to that position." }
+            if !finished { issue = "The audiobook could not move to that position." }
             updateNowPlaying()
         case .none, .failed:
             break
@@ -186,7 +191,7 @@ final class PlaybackController {
         }
 
         refreshPosition()
-        if let duration, position >= duration { seek(to: 0) }
+        if let duration, position >= duration { seekCurrentItem(to: 0) }
         issue = nil
         isPlaying = true
         nextSave = .now.advanced(by: .seconds(5))

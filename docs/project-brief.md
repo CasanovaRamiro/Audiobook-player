@@ -11,6 +11,7 @@
 - Install on the owner's phone for personal use. App Store and Play Store publication are not required.
 - Main journey: import an audiobook from the iPhone Files app, such as Downloads, listen, resume later, and delete it when no longer wanted.
 - First version: import, play, pause, skip backward 15 seconds, skip forward 15 seconds, and remember each book's playback position across app reopening.
+- In the player, tap or drag the timeline to reach a position in a long audiobook. The player also offers jumps of 15 seconds, 1 minute, and 5 minutes in either direction. System skip controls stay at 15 seconds.
 - Continue playback when the phone is locked or the app is in the background.
 - Show system playback information and controls on the lock screen, like the user's Spotify example.
 - The user wants a visually polished application and may feature it in a portfolio later.
@@ -27,6 +28,7 @@
 
 - Imported books remain available inside the app independently of the original file. This awaits confirmation.
 - Cloud sync, accounts, online audiobook catalogs, and purchases are unnecessary for the first version. This awaits confirmation.
+- The player previews the time while dragging and seeks on release. The timeline is available when the audiobook has a known duration.
 
 ## Unresolved decisions
 
@@ -43,6 +45,8 @@ These translate the user's description into observable checks. The approved impl
 - Import a supported sample M4B from Files and find it in the library.
 - Play and pause the imported book.
 - Skip 15 seconds in either direction, clamped to the book's beginning and end.
+- Tap the midpoint of a synthetic ten-hour book and confirm playback moves to about five hours. Drag in either direction and confirm the elapsed time follows the drag, then confirm the seek lands on release.
+- Jump 15 seconds, 1 minute, and 5 minutes in each direction. Confirm the jumps stop at the book's beginning and end. Confirm a paused book stays paused, a playing book keeps playing after a seek within the book, and reopening restores the saved position.
 - Lock the phone during playback and hear uninterrupted audio. Use system play, pause, and skip controls.
 - Leave and reopen the app and resume the same book near its saved position. Exact save frequency and tolerance remain undecided.
 - Reopen after explicit termination and recover saved progress. Continued audio after explicit termination is not promised.
