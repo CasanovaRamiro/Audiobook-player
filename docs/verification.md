@@ -1,8 +1,14 @@
 # Verify Audiobook Player
 
+## Current checkpoint
+
+On 2026-12-10, the parent independently ran all five core behavior tests successfully after the interrupted-import recovery fix. Independent source review approved the fix with no remaining blocking source findings. Project and plist lint, scheme XML, and Swift syntax checks passed. These results do not establish iOS compilation or phone behavior.
+
+Xcode 27.2 build 27B52 is installed and selected. `xcodebuild -version` succeeds, but SDK, build, and simulator commands are blocked by the unaccepted Xcode and Apple SDKs license agreement. The owner has been asked for explicit approval. No license has been accepted by the agent.
+
 ## Core tests
 
-Run `swift test` from the repository in a terminal with full Xcode selected. This command is pending on the new Xcode installation. The installed Command Line Tools have incompatible SwiftPM manifest components.
+Run `swift test` from the repository in a terminal with full Xcode selected after license acceptance. This command is pending on the new Xcode installation. The installed Command Line Tools have incompatible SwiftPM manifest components. Core tests belong to this Swift package; the app scheme has no test target. App build, core tests, and user-journey checks are separate commands and evidence.
 
 Five Swift Testing tests passed on macOS with the Command Line Tools using the compiler runner below. Run these commands in a regular terminal so `NSFileCoordinator` can access local fixtures.
 
@@ -61,4 +67,8 @@ These checks are pending on the owner's iPhone.
 5. Pause at a known position. Terminate and reopen the app, then reopen the book. Confirm it restores the saved position.
 6. Turn on airplane mode. Confirm the imported book plays, skips, and saves progress offline.
 7. Repeat import with a representative long M4B. Observe UI responsiveness and peak memory in Xcode and record import and playback-start times.
-8. Run a fresh build over the installed app with the same bundle identifier and signing team. Confirm the book and saved position survive. Repeat after the free provisioning period expires when practical.
+8. Run a fresh build over the installed app with the same bundle identifier and signing team. Do not uninstall the app. Confirm the book and saved position survive. Repeat after the free provisioning period expires when practical.
+
+Keep the stable bundle identifier `com.ramirocasanova.AudiobookPlayer` and the same Personal Team for weekly refreshes. If signing fails, diagnose it before changing identity or deleting the app. The refresh-preservation check is still pending on the real iPhone.
+
+A project verification skill has not been generated yet. Its launch-and-drive instructions must first be proven against a running application. Complete Xcode setup and simulator launch before recording an executable UI driver.
