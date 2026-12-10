@@ -4,7 +4,7 @@
 
 Run `swift test` from the repository in a terminal with full Xcode selected. This command is pending on the new Xcode installation. The installed Command Line Tools have incompatible SwiftPM manifest components.
 
-The four Swift Testing tests passed on macOS with the Command Line Tools using a direct compiler runner. Run these commands in a regular terminal so `NSFileCoordinator` can access local fixtures.
+Five Swift Testing tests passed on macOS with the Command Line Tools using the compiler runner below. Run these commands in a regular terminal so `NSFileCoordinator` can access local fixtures.
 
 ```sh
 (

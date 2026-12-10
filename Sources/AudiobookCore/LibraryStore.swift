@@ -29,13 +29,17 @@ public final class LibraryStore {
 
     public init(directory: URL) {
         self.directory = directory
+        let url = directory.appendingPathComponent("library.json")
         do {
-            let data = try Data(contentsOf: directory.appendingPathComponent("library.json"))
+            let data = try Data(contentsOf: url)
             catalog = .ready(try JSONDecoder().decode([Book].self, from: data))
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile && Self.isAbsent(url) {
             catalog = .ready([])
         } catch {
             catalog = .unavailable
+        }
+        if case let .ready(books) = catalog {
+            removeUnreferencedAudio(keeping: books)
         }
     }
 
@@ -100,6 +104,38 @@ public final class LibraryStore {
         books[index].position = PlaybackTime.clamp(position, duration: books[index].duration)
         books[index].lastPlayed = Date()
         try writeCatalog(books)
+    }
+
+    private static func isAbsent(_ url: URL) -> Bool {
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: url.path)
+            return false
+        } catch let error as CocoaError {
+            return error.code == .fileReadNoSuchFile
+        } catch {
+            return false
+        }
+    }
+
+    private func removeUnreferencedAudio(keeping books: [Book]) {
+        let files = FileManager.default
+        let audio = audioDirectory
+        guard (try? audio.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+              let entries = try? files.contentsOfDirectory(at: audio, includingPropertiesForKeys: nil) else {
+            return
+        }
+
+        let referencedPaths = Set(books.map { $0.audioFilePath.lowercased() })
+        for entry in entries {
+            let stem = entry.deletingPathExtension().lastPathComponent
+            let path = "Audio/" + entry.lastPathComponent
+            guard UUID(uuidString: stem)?.uuidString == stem,
+                  !referencedPaths.contains(path.lowercased()),
+                  (try? entry.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+                continue
+            }
+            try? files.removeItem(at: entry)
+        }
     }
 
     private func writeCatalog(_ books: [Book]) throws {
