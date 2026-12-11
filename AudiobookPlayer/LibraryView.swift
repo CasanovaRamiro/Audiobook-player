@@ -1,6 +1,5 @@
 import AudiobookCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct LibraryView: View {
     let library: LibraryStore
@@ -39,7 +38,7 @@ struct LibraryView: View {
             }
             .fileImporter(
                 isPresented: $choosingFile,
-                allowedContentTypes: [UTType(filenameExtension: "m4b", conformingTo: .audio) ?? .audio]
+                allowedContentTypes: AudioImport.supportedContentTypes
             ) { result in
                 switch result {
                 case .success(let url):
@@ -68,7 +67,7 @@ struct LibraryView: View {
             ContentUnavailableView(
                 "No audiobooks",
                 systemImage: "books.vertical",
-                description: Text("Import an M4B from Files.")
+                description: Text("Import an M4B or MP3 file from Files.")
             )
         } else {
             List {
