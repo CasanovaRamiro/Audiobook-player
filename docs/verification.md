@@ -1,5 +1,35 @@
 # Verify Audiobook Player
 
+## L7 grouped MP3 chapters, 2026-12-11
+
+Choose **MP3 Chapters** from the library's import menu and select at least two MP3 files. The review starts in natural filename order. Drag chapters to change the order, enter the book title, and tap **Import**. **Single Audiobook** imports one M4B or MP3.
+
+The catalog reads legacy book arrays and versions 1 through 3. The next successful save writes version 4. Older builds leave version 4 catalogs and their audio on disk.
+
+### Core tests
+
+All 23 Swift Testing tests passed. The grouped import tests cover chapter order, progress and audio across reopening, legacy books, folder changes during import, and cleanup of incomplete copies. They use sample bytes and simulated audio inspection.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --disable-sandbox --scratch-path .build/xcode
+```
+
+### Simulator compilation
+
+The unsigned generic iOS Simulator build passed. Xcode reported missing operating system version fields for the generic simulator placeholder.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+### Pending owner checks
+
+1. Update the app in place on the iPhone. Open an existing M4B and MP3 and check their saved progress.
+2. Select three MP3s with distinct audio and filenames such as `Chapter 1.mp3`, `Chapter 10.mp3`, and `Chapter 2.mp3`. Confirm the numeric filename order. Reorder the chapters, enter a title, and import. Confirm the library adds one book.
+3. Play across a chapter boundary. Use the seek bar and skips to move in both directions across the boundary. Check the chapter title and elapsed position. Pause in the middle chapter, quit, and reopen the app. Play from the saved position with airplane mode on.
+4. Move and rename the grouped book. Check that it opens with its new title and saved position. Lock the iPhone while it plays. Confirm playback continues across a chapter boundary and try the system play, pause, and skip controls.
+5. Cancel a chapter review, then attempt a separate import with a corrupted MP3. After each attempt, confirm the library adds no book.
+
 ## L6 folder renaming, 2026-12-11
 
 Tap the pencil on a folder row at any depth. The form opens with the current name. **Save** trims surrounding whitespace and newlines. Blank names and duplicate sibling names keep the form open with an error. **Cancel** discards the draft.

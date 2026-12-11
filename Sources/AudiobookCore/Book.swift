@@ -1,6 +1,12 @@
 import Foundation
 
 public struct Book: Codable, Identifiable, Equatable, Sendable {
+    public struct Chapter: Codable, Equatable, Sendable {
+        public let title: String
+        public let audioFilePath: String
+        public let duration: TimeInterval
+    }
+
     public let id: UUID
     public internal(set) var title: String
     public let audioFilePath: String
@@ -8,6 +14,23 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
     public internal(set) var position: TimeInterval = 0
     public internal(set) var lastPlayed: Date?
     public internal(set) var folderID: UUID?
+    public internal(set) var chapters: [Chapter]?
+
+    var audioFilePaths: [String] { chapters?.map(\.audioFilePath) ?? [audioFilePath] }
+
+    public func chapter(at position: TimeInterval) -> (index: Int, position: TimeInterval)? {
+        guard let chapters else { return nil }
+        let position = PlaybackTime.clamp(position, duration: duration)
+        var start: TimeInterval = 0
+        for (index, chapter) in chapters.enumerated() {
+            let end = start + chapter.duration
+            if position < end || index == chapters.count - 1 {
+                return (index, PlaybackTime.clamp(position - start, duration: chapter.duration))
+            }
+            start = end
+        }
+        return nil
+    }
 }
 
 public enum PlaybackTime {

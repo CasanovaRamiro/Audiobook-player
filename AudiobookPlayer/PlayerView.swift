@@ -29,7 +29,18 @@ struct PlayerView: View {
                         EmptyView()
                     case .loading:
                         ProgressView("Opening audiobook…")
-                    case .ready:
+                    case .ready(let book):
+                        if let chapters = book.chapters,
+                           let chapter = book.chapter(at: scrubPreview ?? playback.position) {
+                            VStack(spacing: 4) {
+                                Text("Chapter \(chapter.index + 1) of \(chapters.count)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Text(chapters[chapter.index].title)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
                         progress
                         controls
                         longerSkips

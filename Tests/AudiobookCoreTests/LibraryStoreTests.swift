@@ -73,7 +73,7 @@ struct LibraryStoreTests {
 
     @Test(arguments: [
         "not a catalog",
-        #"{"version":4,"books":[],"folders":[]}"#,
+        #"{"version":5,"books":[],"folders":[]}"#,
         #"{"version":1,"books":[]}"#,
         """
         {"version":2,"books":[{
@@ -432,7 +432,7 @@ struct LibraryStoreTests {
         }
         let savedCatalog = try Data(contentsOf: sandbox.catalog)
         let json = try #require(JSONSerialization.jsonObject(with: savedCatalog) as? [String: Any])
-        #expect(json["version"] as? Int == 3)
+        #expect(json["version"] as? Int == 4)
     }
 
     @Test func versionTwoCatalogRetainsMembershipAndProgressThroughNestedMoves() throws {
@@ -555,6 +555,114 @@ struct LibraryStoreTests {
         #expect(reopened.books.map(\.title) == ["Edited Title", "Second", "Sample"])
         #expect(reopened.books.map(\.folderID) == [author.id, nil, nil])
         #expect(reopened.books.first?.position == 250)
+    }
+
+    @Test func groupedChaptersPreserveOrderProgressFoldersAndAudio() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let originalBooksJSON = try String(contentsOf: sandbox.catalog, encoding: .utf8)
+        let folderID = UUID()
+        let oldCatalog = Data("""
+        {"version":3,"books":\(originalBooksJSON),"folders":[{"id":"\(folderID)","name":"Fiction"}]}
+        """.utf8)
+        try oldCatalog.write(to: sandbox.catalog)
+
+        let store = LibraryStore(directory: sandbox.library)
+        let originalBooks = store.books
+        let originalBook = try #require(originalBooks.first)
+        let originalAudio = Data("legacy M4B".utf8)
+        try originalAudio.write(to: store.audioURL(for: originalBook))
+        #expect(originalBook.position == 125)
+        #expect(originalBook.chapters == nil)
+        #expect(try Data(contentsOf: sandbox.catalog) == oldCatalog)
+
+        let names = ["Chapter 10.MP3", "Chapter 2.mp3", "Epilogue.mp3"]
+        let sources = names.map { sandbox.directory.appendingPathComponent($0) }
+        let durations = [30, 40, 50]
+        let audio = durations.map { Data(repeating: 42, count: $0) }
+        for (source, bytes) in zip(sources, audio) { try bytes.write(to: source) }
+
+        await store.importChapterBook(from: sources, title: "  Novel\n") { url in
+            let length = try Data(contentsOf: url).count
+            if length == 30 {
+                try await store.renameFolder(for: folderID, to: "Novels")
+            }
+            return Double(length)
+        }
+        #expect(store.folders.map(\.name) == ["Novels"])
+        #expect(store.books.count == originalBooks.count + 1)
+        let book = try #require(store.books.last)
+        #expect(book.title == "Novel")
+        #expect(book.folderID == nil)
+        #expect(book.duration == 120)
+        let chapters = try #require(book.chapters)
+        #expect(chapters.map(\.title) == ["Chapter 10", "Chapter 2", "Epilogue"])
+        #expect(chapters.map(\.duration) == durations.map(Double.init))
+        #expect(Set(chapters.map(\.audioFilePath)).count == 3)
+        #expect(book.audioFilePath == chapters.first?.audioFilePath)
+
+        try store.moveBook(for: book.id, to: folderID)
+        let renamed = try store.renameBook(for: book.id, to: "Edited Novel")
+        try store.saveProgress(for: book.id, position: 45, duration: 120)
+        for source in sources { try FileManager.default.removeItem(at: source) }
+        let orphan = sandbox.audio.appendingPathComponent(UUID().uuidString + ".mp3")
+        try Data("interrupted chapter copy".utf8).write(to: orphan)
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        #expect(Array(reopened.books.dropLast()) == originalBooks)
+        #expect(try Data(contentsOf: reopened.audioURL(for: originalBook)) == originalAudio)
+        #expect(reopened.folders == store.folders)
+        let restored = try #require(reopened.books.last)
+        #expect(restored == store.books.last)
+        #expect(restored.id == renamed.id)
+        #expect(restored.title == "Edited Novel")
+        #expect(restored.folderID == folderID)
+        #expect(restored.position == 45)
+        #expect(restored.chapters == chapters)
+        #expect(try reopened.audioURLs(for: restored).map { try Data(contentsOf: $0) } == audio)
+        #expect(!FileManager.default.fileExists(atPath: orphan.path))
+
+        let positions: [(requested: Double, index: Int, local: Double)] = [
+            (-15, 0, 0), (29, 0, 29), (30, 1, 0), (restored.position, 1, 15),
+            (65 + PlaybackTime.skipInterval, 2, 10), (120 + PlaybackTime.skipInterval, 2, 50),
+        ]
+        for (requested, index, local) in positions {
+            let chapter = try #require(restored.chapter(at: requested))
+            #expect(chapter.index == index)
+            #expect(chapter.position == local)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func incompleteChapterImportRemovesEveryCopy(_ cancelled: Bool) async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let originalCatalog = try Data(contentsOf: sandbox.catalog)
+        let store = LibraryStore(directory: sandbox.library)
+        let originalBooks = store.books
+        let sources = ["Chapter 1.mp3", "Chapter 2.mp3"].map { sandbox.directory.appendingPathComponent($0) }
+        try Data("valid".utf8).write(to: sources[0])
+        try Data("rejected".utf8).write(to: sources[1])
+
+        await store.importChapterBook(from: sources, title: "Novel") { url in
+            if try Data(contentsOf: url) == Data("rejected".utf8) {
+                if cancelled { throw CancellationError() }
+                throw RejectedAudio()
+            }
+            return 60
+        }
+        switch store.importState {
+        case .idle: #expect(cancelled)
+        case .failed: #expect(!cancelled)
+        case .importing: Issue.record("The import did not finish")
+        }
+        #expect(store.books == originalBooks)
+        #expect(try Data(contentsOf: sandbox.catalog) == originalCatalog)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: sandbox.audio.path).isEmpty)
+        #expect(try Data(contentsOf: sources[0]) == Data("valid".utf8))
+        #expect(try Data(contentsOf: sources[1]) == Data("rejected".utf8))
     }
 
     private struct RejectedAudio: Error {}

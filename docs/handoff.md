@@ -1,8 +1,8 @@
 # Continue this project
 
-Folder renaming (L6) is implemented on `codex/l6-rename-folders`, based on merged L5 PR #7. Tap the pencil on a folder row to edit its name. The catalog saves the name under the existing folder ID, so descendants, book locations, and saved progress are preserved. See the [L6 verification record](verification.md#l6-folder-renaming-2026-12-11) for the checks and pending iPhone journey.
+Grouped MP3 import (L7) is implemented on `codex/l7-mp3-chapters`, based on merged L6. From the library root, open **Import audiobook**, choose **MP3 Chapters**, and select at least two files. Review their order and enter a title. The player uses one timeline across the ordered chapters. See the [L7 verification record](verification.md#l7-grouped-mp3-chapters-2026-12-11) for checks and the pending iPhone journey.
 
-Use **New Folder** inside a folder to create a child. Use the folder button on a book row to browse destinations, then choose **Move Here** or **Move to Library Root**. The catalog reads legacy catalogs and writes version 3 on its next successful save. See the [L5 verification record](verification.md#l5-named-subfolders-2026-12-11).
+Tap the pencil on a folder row to edit its name. Use **New Folder** inside a folder to create a child. Use the folder button on a book row to browse destinations, then choose **Move Here** or **Move to Library Root**. The catalog reads legacy catalogs and writes version 4 on its next successful save. See the [L6 verification record](verification.md#l6-folder-renaming-2026-12-11).
 
 Single-file MP3 import, display-title renaming, and playback navigation are on main. See the verification records for [MP3 import](verification.md#l2-single-file-mp3-books-2026-12-11), [book renaming](verification.md#l1-book-renaming-2026-12-10-and-2026-12-11), and [playback navigation](verification.md#playback-navigation-2026-12-10).
 

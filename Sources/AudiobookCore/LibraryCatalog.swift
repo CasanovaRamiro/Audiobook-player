@@ -11,13 +11,14 @@ public struct LibraryCatalog: Codable, Sendable {
         case withFolders = 1
         case withBookMembership = 2
         case withSubfolders = 3
+        case withChapters = 4
     }
 
     private enum CodingKeys: String, CodingKey {
         case version, books, folders
     }
 
-    private let version = Version.withSubfolders
+    private let version = Version.withChapters
     public internal(set) var books: [Book]
     public internal(set) var folders: [Folder]
 
@@ -28,9 +29,23 @@ public struct LibraryCatalog: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        _ = try container.decode(Version.self, forKey: .version)
+        let version = try container.decode(Version.self, forKey: .version)
         books = try container.decode([Book].self, forKey: .books)
         folders = try container.decode([Folder].self, forKey: .folders)
+        guard books.allSatisfy({ book in
+            guard let chapters = book.chapters else { return true }
+            return version == .withChapters
+                && chapters.count >= 2
+                && chapters.first?.audioFilePath == book.audioFilePath
+                && chapters.allSatisfy { PlaybackTime.knownDuration($0.duration) != nil }
+                && PlaybackTime.knownDuration(chapters.reduce(0) { $0 + $1.duration }) != nil
+        }) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .books, in: container,
+                debugDescription: "An audiobook has an invalid chapter list."
+            )
+        }
+
         var foldersByID: [UUID: Folder] = [:]
         for folder in folders {
             guard foldersByID.updateValue(folder, forKey: folder.id) == nil else {
@@ -68,7 +83,7 @@ public struct LibraryCatalog: Codable, Sendable {
     static func decode(_ data: Data) throws -> Self {
         let decoder = JSONDecoder()
         if let books = try? decoder.decode([Book].self, from: data),
-           books.allSatisfy({ $0.folderID == nil }) {
+           books.allSatisfy({ $0.folderID == nil && $0.chapters == nil }) {
             return Self(books: books)
         }
         return try decoder.decode(Self.self, from: data)

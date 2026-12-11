@@ -5,7 +5,7 @@
 - Build a polished mobile audiobook player for the user's own iPhone 16. The sole initial user is the project owner.
 - The connected device is an iPhone 16 Pro running iOS 27.2.1. Xcode 27.2 is installed and builds the app.
 - Use the owner's existing M4B audiobook files. The owner confirmed successful import and playback of a real file on the iPhone.
-- Import one playable, unprotected MP3 from Files as one audiobook. Grouped MP3 import is a separate feature.
+- Import one playable, unprotected MP3 from Files as one audiobook.
 - The owner already has the files on a computer and transfers them to the iPhone using AirDrop. Acquiring or downloading audiobooks is outside the app's scope.
 - The files already play in an existing Apple app. The owner is unsure of its name, possibly iMovie, and finds its listening experience poor.
 - Playback must work offline after import.
@@ -31,6 +31,8 @@
 - L6 renames folders at the root and any depth using the pencil on the folder row. The form starts with the current name. Cancel discards the draft.
 - Save trims surrounding whitespace and newlines, rejects blank names, and checks for duplicates among siblings without case sensitivity. Saving the same name, changing its capitalization, and reusing a name under a different parent are allowed.
 - A renamed folder keeps its subfolders and books. Book audio and saved progress survive reopening. Deliver L6 in its own draft PR for owner review.
+- L7 imports two or more MP3 files from Files as one audiobook at the library root. The owner confirmed natural filename order, manual reordering, and a required book title before import on 2026-12-11.
+- Play grouped MP3 chapters in the chosen order and resume from the saved position in the book. Keep single-file MP3 and M4B import available. Deliver L7 in its own draft PR for owner review.
 - The owner does not have paid Apple Developer Program membership.
 - Weekly connection to the Mac to refresh a free development installation is acceptable, provided imported books and listening progress are preserved.
 - Preserve the library and per-book progress across normal in-place development-app refreshes. Verify this on the actual iPhone before treating the installation workflow as reliable.
@@ -70,6 +72,7 @@ These translate the user's description into observable checks. The approved impl
 - Move a book from the root into one folder, then another, then back to the root. Confirm it appears only at its destination, cancel leaves it where it was, and its location and progress survive reopening. Try moving the currently playing book and check that playback continues.
 - Create `Fiction/Author/Series`. Move a book with a saved position into `Series`, return to the root, and quit and reopen the app. Browse to the book and confirm it resumes at the saved position. Move it back to the library root.
 - Rename a root folder and a subfolder, then open each and check its title. Use Back and confirm the new names appear in their parent lists. Quit and reopen the app, then find each folder's contents and resume a book at its saved position.
+- Select three MP3s as chapters. Check the initial filename order, drag to change the order, enter a title, and import. Confirm one book appears. Listen across chapter boundaries, seek across chapters, and quit and reopen the app after pausing in the middle chapter. Confirm playback resumes there.
 - After importing a locally available file, enable airplane mode and confirm playback, skips, and saved progress still work.
 - Import a book and save a known listening position. Install a refreshed development build over the existing app with the same app identity and signing team, without uninstalling it. Verify the book and position remain available. Repeat after provisioning expiry when practical; ordinary update success alone does not prove the expiry scenario.
 - Confirm deletion semantics before implementing the optional delete action.
