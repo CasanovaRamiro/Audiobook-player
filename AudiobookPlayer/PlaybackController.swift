@@ -30,6 +30,7 @@ final class PlaybackController {
     private let library: LibraryStore
     private let player = AVPlayer()
     @ObservationIgnored private var itemID = UUID()
+    @ObservationIgnored private var openingTask: Task<Void, Never>?
     @ObservationIgnored private var seekID: UUID?
     @ObservationIgnored private var nextSave = ContinuousClock.now
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
@@ -54,6 +55,7 @@ final class PlaybackController {
     }
 
     isolated deinit {
+        openingTask?.cancel()
         if let timeObservation { player.removeTimeObserver(timeObservation) }
         if let endObservation { NotificationCenter.default.removeObserver(endObservation) }
         for (command, target) in commands {
@@ -76,27 +78,72 @@ final class PlaybackController {
         duration = book.duration
 
         do {
-            let url = try library.audioURL(for: book)
-            guard FileManager.default.fileExists(atPath: url.path) else {
-                fail(book, message: "The saved audio file is missing. Import it again from Files.")
+            let urls = try library.audioURLs(for: book)
+            guard urls.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else {
+                fail(book, message: "A saved audio file is missing. Import the audiobook again from Files.")
                 return
             }
-            let item = AVPlayerItem(url: url)
-            let observedID = itemID
-            statusObservation = item.observe(\.status, options: [.initial, .new]) { @Sendable [weak self] _, _ in
-                Task { @MainActor in self?.itemStatusChanged(id: observedID) }
+            if let url = urls.first, urls.count == 1 {
+                install(AVPlayerItem(url: url))
+            } else {
+                openChapters(urls)
             }
-            endObservation = NotificationCenter.default.addObserver(
-                forName: .AVPlayerItemDidPlayToEndTime,
-                object: item,
-                queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.finishPlayback(id: observedID) }
-            }
-            player.replaceCurrentItem(with: item)
         } catch {
             fail(book, message: error.localizedDescription)
         }
+    }
+
+    private func openChapters(_ urls: [URL]) {
+        let openingID = itemID
+        openingTask = Task { [weak self] in
+            do {
+                let item = try await Self.chapterItem(for: urls)
+                guard let self, self.itemID == openingID else { return }
+                self.openingTask = nil
+                self.install(item)
+            } catch {
+                guard let self, self.itemID == openingID, let book = self.selection.book else { return }
+                self.fail(book, message: error.localizedDescription)
+            }
+        }
+    }
+
+    private static func chapterItem(for urls: [URL]) async throws -> AVPlayerItem {
+        let composition = AVMutableComposition(urlAssetInitializationOptions: [
+            AVURLAssetPreferPreciseDurationAndTimingKey: true,
+        ])
+        guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw ChapterPlaybackError()
+        }
+        for url in urls {
+            try Task.checkCancellation()
+            let chapter = try await AudioImport.chapterAudio(at: url)
+            try Task.checkCancellation()
+            try withExtendedLifetime(chapter.asset) {
+                // An invalid start time appends at the end of the track.
+                try track.insertTimeRange(chapter.range, of: chapter.track, at: .invalid)
+            }
+        }
+        return AVPlayerItem(asset: composition)
+    }
+
+    private func install(_ item: AVPlayerItem) {
+        let observedID = itemID
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { @Sendable [weak self] _, _ in
+            Task { @MainActor in self?.itemStatusChanged(id: observedID) }
+        }
+        endObservation = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finishPlayback(id: observedID) }
+        }
+        player.replaceCurrentItem(with: item)
+    }
+
+    private struct ChapterPlaybackError: LocalizedError {
+        var errorDescription: String? { "The audiobook’s chapters could not be opened." }
     }
 
     func togglePlayback() {
@@ -246,6 +293,8 @@ final class PlaybackController {
 
     private func resetPlayer() {
         itemID = UUID()
+        openingTask?.cancel()
+        openingTask = nil
         seekID = nil
         statusObservation = nil
         if let endObservation { NotificationCenter.default.removeObserver(endObservation) }

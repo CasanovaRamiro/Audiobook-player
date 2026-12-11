@@ -49,7 +49,15 @@ public final class LibraryStore {
     }
 
     public func audioURL(for book: Book) throws -> URL {
-        let components = book.audioFilePath.split(separator: "/", omittingEmptySubsequences: false)
+        try audioURL(for: book.audioFilePath)
+    }
+
+    public func audioURLs(for book: Book) throws -> [URL] {
+        try book.audioFilePaths.map { try audioURL(for: $0) }
+    }
+
+    private func audioURL(for path: String) throws -> URL {
+        let components = path.split(separator: "/", omittingEmptySubsequences: false)
         guard components.count == 2, components[0] == "Audio",
               components[1] != ".", components[1] != "..", !components[1].isEmpty else {
             throw LibraryError.invalidPath
@@ -61,31 +69,72 @@ public final class LibraryStore {
         from source: URL,
         inspect: @Sendable (URL) async throws -> TimeInterval?
     ) async {
+        await importBook { destinations in
+            let id = UUID()
+            let audio = try await importAudio(from: source, id: id, destinations: &destinations, inspect: inspect)
+            return Book(
+                id: id,
+                title: source.deletingPathExtension().lastPathComponent,
+                audioFilePath: audio.path,
+                duration: audio.duration
+            )
+        }
+    }
+
+    public func importChapterBook(
+        from sources: [URL],
+        title: String,
+        inspect: @Sendable (URL) async throws -> TimeInterval?
+    ) async {
+        await importBook { destinations in
+            let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { throw LibraryError.invalidTitle }
+            guard sources.count >= 2, sources.allSatisfy({ $0.pathExtension.lowercased() == "mp3" }) else {
+                throw LibraryError.invalidChapterSelection
+            }
+
+            var chapters: [Book.Chapter] = []
+            for source in sources {
+                let audio = try await importAudio(
+                    from: source, id: UUID(), destinations: &destinations, inspect: inspect
+                )
+                guard let duration = audio.duration else { throw LibraryError.invalidChapterDuration }
+                chapters.append(Book.Chapter(
+                    title: source.deletingPathExtension().lastPathComponent,
+                    audioFilePath: audio.path,
+                    duration: duration
+                ))
+            }
+            let total = chapters.reduce(0) { $0 + $1.duration }
+            guard let first = chapters.first, let duration = PlaybackTime.knownDuration(total) else {
+                throw LibraryError.invalidChapterDuration
+            }
+            return Book(
+                id: UUID(),
+                title: title,
+                audioFilePath: first.audioFilePath,
+                duration: duration,
+                chapters: chapters
+            )
+        }
+    }
+
+    private func importBook(_ build: (inout [URL]) async throws -> Book) async {
         if case .importing = importState { return }
         guard case .ready = catalog else { return }
         importState = .importing
 
-        let id = UUID()
-        let fileName = source.pathExtension.isEmpty
-            ? id.uuidString
-            : id.uuidString + "." + source.pathExtension
-        let destination = audioDirectory.appendingPathComponent(fileName)
+        var destinations: [URL] = []
         var saved = false
         defer {
-            if !saved { try? FileManager.default.removeItem(at: destination) }
+            if !saved {
+                for destination in destinations { try? FileManager.default.removeItem(at: destination) }
+            }
         }
 
         do {
-            try await Self.copyAudio(from: source, to: destination)
+            let book = try await build(&destinations)
             try Task.checkCancellation()
-            let duration = try await inspect(destination)
-            try Task.checkCancellation()
-            let book = Book(
-                id: id,
-                title: source.deletingPathExtension().lastPathComponent,
-                audioFilePath: "Audio/" + fileName,
-                duration: PlaybackTime.knownDuration(duration)
-            )
             guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
             library.books.append(book)
             try writeCatalog(library)
@@ -96,6 +145,25 @@ public final class LibraryStore {
         } catch {
             importState = .failed(error.localizedDescription)
         }
+    }
+
+    private func importAudio(
+        from source: URL,
+        id: UUID,
+        destinations: inout [URL],
+        inspect: @Sendable (URL) async throws -> TimeInterval?
+    ) async throws -> (path: String, duration: TimeInterval?) {
+        try Task.checkCancellation()
+        let fileName = source.pathExtension.isEmpty
+            ? id.uuidString
+            : id.uuidString + "." + source.pathExtension
+        let destination = audioDirectory.appendingPathComponent(fileName)
+        destinations.append(destination)
+        try await Self.copyAudio(from: source, to: destination)
+        try Task.checkCancellation()
+        let duration = try await inspect(destination)
+        try Task.checkCancellation()
+        return ("Audio/" + fileName, PlaybackTime.knownDuration(duration))
     }
 
     public func reportImportFailure(_ error: Error) {
@@ -193,7 +261,7 @@ public final class LibraryStore {
             return
         }
 
-        let referencedPaths = Set(books.map { $0.audioFilePath.lowercased() })
+        let referencedPaths = Set(books.flatMap(\.audioFilePaths).map { $0.lowercased() })
         for entry in entries {
             let stem = entry.deletingPathExtension().lastPathComponent
             let path = "Audio/" + entry.lastPathComponent
@@ -254,6 +322,8 @@ public final class LibraryStore {
     private enum LibraryError: LocalizedError {
         case invalidPath
         case invalidTitle
+        case invalidChapterSelection
+        case invalidChapterDuration
         case missingBook
         case notAFile
         case unreadableSource
@@ -266,6 +336,8 @@ public final class LibraryStore {
             switch self {
             case .invalidPath: "This audiobook's saved file location is invalid."
             case .invalidTitle: "Enter a title for this audiobook."
+            case .invalidChapterSelection: "Choose at least two MP3 files to import as chapters."
+            case .invalidChapterDuration: "Each MP3 chapter must have a known playback duration."
             case .missingBook: "This audiobook is unavailable in the library."
             case .notAFile: "Choose an audio file from Files."
             case .unreadableSource: "The selected file could not be read. Try downloading it in Files first."

@@ -1,6 +1,7 @@
 import AudiobookCore
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct LibraryView: View {
     let library: LibraryStore
@@ -8,6 +9,8 @@ struct LibraryView: View {
 
     @State private var creatingFolder = false
     @State private var choosingFile = false
+    @State private var importMode: ImportMode = .single
+    @State private var chapterSelection: ChapterSelection?
     @State private var bookAction: BookAction?
     @State private var renamingFolder: Folder?
 
@@ -37,8 +40,9 @@ struct LibraryView: View {
                         } label: {
                             Label("New Folder", systemImage: "folder.badge.plus")
                         }
-                        Button {
-                            choosingFile = true
+                        Menu {
+                            Button("Single Audiobook") { chooseFiles(for: .single) }
+                            Button("MP3 Chapters") { chooseFiles(for: .chapters) }
                         } label: {
                             Label("Import audiobook", systemImage: "plus")
                         }
@@ -48,17 +52,25 @@ struct LibraryView: View {
             }
             .fileImporter(
                 isPresented: $choosingFile,
-                allowedContentTypes: AudioImport.supportedContentTypes
+                allowedContentTypes: importMode == .chapters ? [.mp3] : AudioImport.supportedContentTypes,
+                allowsMultipleSelection: importMode == .chapters
             ) { result in
                 switch result {
-                case .success(let url):
-                    Task { await library.importBook(from: url, inspect: AudioImport.duration(of:)) }
+                case .success(let files):
+                    prepareImport(files)
                 case .failure(let error):
                     library.reportImportFailure(error)
                 }
             }
             .sheet(isPresented: $creatingFolder) {
                 NewFolderView(library: library, parentID: nil)
+            }
+        }
+        .sheet(item: $chapterSelection) { selection in
+            ChapterImportView(files: selection.files) { files, title in
+                Task {
+                    await library.importChapterBook(from: files, title: title, inspect: AudioImport.chapterDuration(of:))
+                }
             }
         }
         .sheet(item: $renamingFolder) { folder in
@@ -75,6 +87,25 @@ struct LibraryView: View {
                     bookAction = nil
                 }
             }
+        }
+    }
+
+    private func chooseFiles(for mode: ImportMode) {
+        importMode = mode
+        choosingFile = true
+    }
+
+    private func prepareImport(_ files: [URL]) {
+        switch importMode {
+        case .single:
+            guard let file = files.first else { return }
+            Task { await library.importBook(from: file, inspect: AudioImport.duration(of:)) }
+        case .chapters:
+            guard files.count >= 2 else {
+                library.reportImportFailure(InsufficientChapters())
+                return
+            }
+            chapterSelection = ChapterSelection(files: files)
         }
     }
 
@@ -96,7 +127,7 @@ struct LibraryView: View {
             ContentUnavailableView(
                 "No audiobooks",
                 systemImage: "books.vertical",
-                description: Text("Import an M4B or MP3 file from Files.")
+                description: Text("Import one M4B or MP3 file, or group multiple MP3 files as chapters.")
             )
         } else {
             List {
@@ -116,6 +147,78 @@ struct LibraryView: View {
 
                 ForEach(catalog.books.filter { $0.folderID == nil }) { book in
                     BookRow(book: book, show: show)
+                }
+            }
+        }
+    }
+}
+
+private enum ImportMode {
+    case single
+    case chapters
+}
+
+private struct InsufficientChapters: LocalizedError {
+    var errorDescription: String? { "Choose at least two MP3 files to import as chapters." }
+}
+
+private struct ChapterSelection: Identifiable {
+    let id = UUID()
+    let files: [URL]
+
+    init(files: [URL]) {
+        self.files = files.enumerated().sorted { left, right in
+            let order = left.element.lastPathComponent.localizedStandardCompare(right.element.lastPathComponent)
+            if order == .orderedSame { return left.offset < right.offset }
+            return order == .orderedAscending
+        }.map(\.element)
+    }
+}
+
+private struct ChapterImportView: View {
+    let importBook: ([URL], String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var files: [URL]
+
+    init(files: [URL], importBook: @escaping ([URL], String) -> Void) {
+        _files = State(initialValue: files)
+        self.importBook = importBook
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Book title") {
+                    TextField("Title", text: $title)
+                }
+                Section {
+                    ForEach(files, id: \.self) { file in
+                        Text(file.lastPathComponent)
+                    }
+                    .onMove { indices, destination in
+                        files.move(fromOffsets: indices, toOffset: destination)
+                    }
+                } header: {
+                    Text("Chapter order")
+                } footer: {
+                    Text("Drag to change playback order.")
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Import MP3 Chapters")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Import") {
+                        importBook(files, title)
+                        dismiss()
+                    }
+                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }

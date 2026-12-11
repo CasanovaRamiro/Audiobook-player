@@ -30,6 +30,34 @@ enum AudioImport {
         return duration
     }
 
+    static func chapterDuration(of url: URL) async throws -> TimeInterval? {
+        try await chapterAudio(at: url).range.duration.seconds
+    }
+
+    static func chapterAudio(at url: URL) async throws -> (asset: AVURLAsset, track: AVAssetTrack, range: CMTimeRange) {
+        guard url.pathExtension.lowercased() == "mp3" else { throw UnsupportedChapter() }
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let (isPlayable, isProtected, isComposable) = try await asset.load(
+            .isPlayable,
+            .hasProtectedContent,
+            .isComposable
+        )
+        guard isPlayable, !isProtected, isComposable,
+              let track = try await asset.loadTracks(withMediaType: .audio).first else {
+            throw UnsupportedChapter()
+        }
+        let range = try await track.load(.timeRange)
+        guard range.isValid, range.start.isNumeric,
+              PlaybackTime.knownDuration(range.duration.seconds) != nil else {
+            throw UnsupportedChapter()
+        }
+        return (asset, track, range)
+    }
+
+    private struct UnsupportedChapter: LocalizedError {
+        var errorDescription: String? { "Choose MP3 chapters with playable, unprotected audio." }
+    }
+
     private struct UnsupportedAudiobook: LocalizedError {
         var errorDescription: String? { "Choose an M4B or MP3 file with playable, unprotected audio." }
     }
