@@ -114,6 +114,24 @@ final class PlaybackController {
         seekCurrentItem(to: position)
     }
 
+    func renameBook(for id: UUID, to title: String) throws {
+        let book = try library.renameBook(for: id, to: title)
+        guard selection.book?.id == id else { return }
+
+        switch selection {
+        case .none:
+            break
+        case .loading:
+            selection = .loading(book)
+        case .ready:
+            selection = .ready(book)
+            refreshPosition()
+            updateNowPlaying()
+        case .failed(_, let message):
+            selection = .failed(book, message)
+        }
+    }
+
     func saveProgress() {
         guard case let .ready(book) = selection else { return }
         refreshPosition()

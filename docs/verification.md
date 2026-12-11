@@ -1,5 +1,52 @@
 # Verify Audiobook Player
 
+## L1 book renaming, 2026-12-10 and 2026-12-11
+
+L1 starts from accepted main `aa50f6d`, after playback-navigation PR #2 merged. Book title changes use the existing atomic catalog write. Catalog format, book IDs, audio paths, and progress are preserved. Surrounding whitespace and newlines are trimmed. Blank titles fail with an inline message; duplicate titles are allowed.
+
+### Core and build checks
+
+The implementation agent ran these commands successfully on 2026-12-10. The parent independently repeated the core suite on 2026-12-11. All nine Swift Testing tests passed. Four new rename tests cover legacy catalog reopening, unchanged identity/audio/progress, duplicate titles, invalid or missing books, and failed persistence. The app scheme has no UI test target.
+
+```sh
+swift test --disable-sandbox --scratch-path .build/xcode
+xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS' -derivedDataPath .build/device CODE_SIGNING_ALLOWED=NO build
+plutil -lint AudiobookPlayer.xcodeproj/project.pbxproj AudiobookPlayer/Info.plist
+DEVELOPER_DIR=/Library/Developer/CommandLineTools xmllint --noout AudiobookPlayer.xcodeproj/xcshareddata/xcschemes/AudiobookPlayer.xcscheme
+DEVELOPER_DIR=/Library/Developer/CommandLineTools swiftc -frontend -parse AudiobookPlayer/*.swift
+git diff --check
+```
+
+Both Xcode builds are unsigned compilation checks. An independent read-only source and no-comments review found no blocking issues. Only OpenAI reviewers were available. No independent cross-family verdict is claimed.
+
+### Live simulator check
+
+Agent-observed checks used the existing iPhone 16 Pro test simulator on iOS 27.2, UUID `4B90EB67-59AE-4B37-BB2A-8142C700B114`. Its library was backed up before adding 98 synthetic one-hour books to the two existing synthetic books. The added records share a 3,735,765-byte, 3,600-second tone M4B. This fixture checks catalog size and title behavior, not independent audio-file scale or import performance.
+
+```sh
+ffmpeg -hide_banner -loglevel error -f lavfi -i sine=frequency=440:sample_rate=8000 -t 3600 -c:a aac -b:a 8k -movflags +faststart /private/tmp/l1-one-hour.m4b
+```
+
+- On accepted main, the 100-book library opened and the synthetic book played, skipped forward one minute, and continued saving progress.
+- Installing the L1 simulator build in place preserved all 100 book IDs and audio paths. SHA-256 comparisons confirmed all existing audio bytes and the added fixture were unchanged.
+- Renaming the paused book with surrounding spaces saved `L1 Paused Rename`. Termination and relaunch preserved that title and its 5:55 position. Reopening stayed paused.
+- Editing `Discard This Title` then invoking the sheet’s accessibility Cancel action left the saved title unchanged.
+- Submitting spaces showed `Enter a title for this audiobook.` and kept the editor open.
+- During active playback, the library action renamed the book to `L1 Active Rename`. Reopening the player showed that title, a Pause button, and advancing time at 6:29. Later persisted progress reached 7:58. No visible freeze or position reset was observed. Audible gap-free continuity was not measured.
+- After that continuity observation, LLDB inspected the running app’s `MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo`. It contained `title = "L1 Active Rename"`, playback rate `1`, duration `3599.864`, and elapsed position `382.736906098`. The debugger detached afterward. This proves published metadata, not visible iPhone lock-screen behavior.
+- All other titles and positions remained unchanged. The saved catalog still contained 100 books. No audio was copied by rename.
+
+The Device Hub accessibility tree omitted modal toolbar buttons, although the screenshot shows Save and Cancel. Save was exercised through the text field’s Return submission and Cancel through the accessibility cancellation action. The player toolbar Rename entry and direct button taps still require owner interaction review.
+
+Evidence: [rename sheet](evidence/l1/rename-sheet.png), [renamed book playing](evidence/l1/active-playing.png). These images contain only synthetic book data. Local fixture backups remain under `/private/tmp/l1-simulator-backup`; no private audiobook is committed.
+
+### Performance and remaining acceptance
+
+The [reproducible catalog probe and results](l1-catalog-performance.md) compare accepted-main progress persistence with rename persistence on the same simulator and 100-book fixture. Rename’s largest timed catalog write was 1.2248 ms. The probe excludes UI response and audio, so the full 250 ms interaction budget and audible continuity remain unverified. No relative speedup is claimed.
+
+Before marking L1 accepted or merging its draft PR, the owner must review the library and player Rename actions, tap Save and Cancel, and rename a playing book on the iPhone. Confirm the visible lock-screen title changes, playback remains audible without a gap, progress continues, and the new title survives reopening. Keep the existing app identity and install in place. Do not uninstall to test this feature.
+
 ## Playback navigation, 2026-12-10
 
 The feature branch `codex/feature-2-playback-navigation` adds in-app tap and drag seeking, a time preview during dragging, and backward and forward 1-minute and 5-minute buttons. Existing 15-second buttons and system remote commands remain unchanged.

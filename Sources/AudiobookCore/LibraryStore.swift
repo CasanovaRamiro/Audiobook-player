@@ -95,6 +95,18 @@ public final class LibraryStore {
         importState = .failed(error.localizedDescription)
     }
 
+    public func renameBook(for id: UUID, to title: String) throws -> Book {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw LibraryError.invalidTitle }
+        guard case .ready(var books) = catalog,
+              let index = books.firstIndex(where: { $0.id == id }) else {
+            throw LibraryError.missingBook
+        }
+        books[index].title = title
+        try writeCatalog(books)
+        return books[index]
+    }
+
     public func saveProgress(for id: UUID, position: TimeInterval, duration: TimeInterval) throws {
         guard case .ready(var books) = catalog,
               let index = books.firstIndex(where: { $0.id == id }) else {
@@ -185,6 +197,7 @@ public final class LibraryStore {
 
     private enum LibraryError: LocalizedError {
         case invalidPath
+        case invalidTitle
         case missingBook
         case notAFile
         case unreadableSource
@@ -192,6 +205,7 @@ public final class LibraryStore {
         var errorDescription: String? {
             switch self {
             case .invalidPath: "This audiobook's saved file location is invalid."
+            case .invalidTitle: "Enter a title for this audiobook."
             case .missingBook: "This audiobook is unavailable in the library."
             case .notAFile: "Choose an audio file from Files."
             case .unreadableSource: "The selected file could not be read. Try downloading it in Files first."

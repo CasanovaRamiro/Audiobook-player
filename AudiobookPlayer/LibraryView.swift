@@ -8,6 +8,7 @@ struct LibraryView: View {
 
     @State private var choosingFile = false
     @State private var showingPlayer = false
+    @State private var renamingBook: Book?
 
     var body: some View {
         NavigationStack {
@@ -50,6 +51,9 @@ struct LibraryView: View {
             .sheet(isPresented: $showingPlayer) {
                 PlayerView(playback: playback)
             }
+            .sheet(item: $renamingBook) { book in
+                BookRenameView(book: book, playback: playback)
+            }
         }
     }
 
@@ -79,11 +83,11 @@ struct LibraryView: View {
                 }
 
                 ForEach(books) { book in
-                    Button {
-                        playback.open(book)
-                        showingPlayer = true
-                    } label: {
-                        HStack {
+                    HStack(spacing: 8) {
+                        Button {
+                            playback.open(book)
+                            showingPlayer = true
+                        } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(book.title)
                                 if book.position > 0 {
@@ -92,14 +96,19 @@ struct LibraryView: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+
+                        Button {
+                            renamingBook = book
+                        } label: {
+                            Image(systemName: "pencil")
+                                .foregroundStyle(.tint)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Rename \(book.title)")
                     }
                     .buttonStyle(.plain)
                 }

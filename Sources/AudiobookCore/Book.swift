@@ -2,7 +2,7 @@ import Foundation
 
 public struct Book: Codable, Identifiable, Equatable, Sendable {
     public let id: UUID
-    public let title: String
+    public internal(set) var title: String
     public let audioFilePath: String
     public internal(set) var duration: TimeInterval?
     public internal(set) var position: TimeInterval = 0
