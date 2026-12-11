@@ -1,5 +1,35 @@
 # Verify Audiobook Player
 
+## L5 named subfolders, 2026-12-11
+
+Use **New Folder** inside a folder to create a child. Each folder shows its direct subfolders and books. In the book move picker, browse to a destination and tap **Move Here**, or choose **Move to Library Root** at the top level.
+
+The catalog reads legacy book arrays and version 1 and 2 catalogs. Existing folders stay at the root and existing book locations are preserved. The next successful save writes version 3, which requires L5 or later.
+
+### Core tests
+
+All 18 Swift Testing tests passed. The tests cover sibling name rules, missing parents, failed saves, migration, and nested moves across reopening with saved progress and audio bytes intact. Catalogs with duplicate folder IDs, missing parents, or cycles leave the catalog and audio files on disk.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --disable-sandbox --scratch-path .build/xcode
+```
+
+### Simulator compilation
+
+The unsigned generic iOS Simulator build passed with exit code 0. Xcode reported missing operating system version fields for the generic simulator placeholder.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+### Pending owner checks
+
+1. Install the build over the existing app on the iPhone. Confirm the existing folders, books, and saved positions.
+2. Create `Fiction/Author/Series`. Use Back to browse up and check that each screen shows its direct children and books.
+3. Move a book with saved progress into `Series`. Check that the picker closes and the book appears there. Browse another destination, tap **Cancel**, and confirm the book stays in `Series`.
+4. Return to the library root, quit, and reopen the app. Browse to `Series` and reopen the book at its saved position.
+5. Play the book and move it to **Library Root**. Confirm audible playback and progress continue. Lock the iPhone and check its playback controls.
+
 ## L4 book moves, 2026-12-11
 
 The folder button on a book row opens **Move Audiobook**. The picker marks the current location. Tap **Library Root** or a folder to move the book, or **Cancel** to close the picker.

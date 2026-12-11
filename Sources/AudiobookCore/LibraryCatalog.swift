@@ -3,19 +3,21 @@ import Foundation
 public struct Folder: Codable, Identifiable, Equatable, Sendable {
     public let id: UUID
     public let name: String
+    public let parentID: UUID?
 }
 
 public struct LibraryCatalog: Codable, Sendable {
     private enum Version: Int, Codable, Sendable {
         case withFolders = 1
         case withBookMembership = 2
+        case withSubfolders = 3
     }
 
     private enum CodingKeys: String, CodingKey {
         case version, books, folders
     }
 
-    private let version = Version.withBookMembership
+    private let version = Version.withSubfolders
     public internal(set) var books: [Book]
     public internal(set) var folders: [Folder]
 
@@ -29,9 +31,33 @@ public struct LibraryCatalog: Codable, Sendable {
         _ = try container.decode(Version.self, forKey: .version)
         books = try container.decode([Book].self, forKey: .books)
         folders = try container.decode([Folder].self, forKey: .folders)
-        let destinations = Set(folders.map(\.id))
-        let memberships = Set(books.compactMap(\.folderID))
-        guard memberships.isSubset(of: destinations) else {
+        var foldersByID: [UUID: Folder] = [:]
+        for folder in folders {
+            guard foldersByID.updateValue(folder, forKey: folder.id) == nil else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .folders, in: container,
+                    debugDescription: "Multiple folders have the same ID."
+                )
+            }
+        }
+
+        var validatedIDs = Set<UUID>()
+        for folder in folders where !validatedIDs.contains(folder.id) {
+            var path = Set<UUID>()
+            var nextID: UUID? = folder.id
+            while let id = nextID, !validatedIDs.contains(id) {
+                guard let ancestor = foldersByID[id], path.insert(id).inserted else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .folders, in: container,
+                        debugDescription: "A folder's parent chain is missing a folder or contains a cycle."
+                    )
+                }
+                nextID = ancestor.parentID
+            }
+            validatedIDs.formUnion(path)
+        }
+
+        guard books.compactMap(\.folderID).allSatisfy({ foldersByID[$0] != nil }) else {
             throw DecodingError.dataCorruptedError(
                 forKey: .books, in: container,
                 debugDescription: "An audiobook references an unknown folder."

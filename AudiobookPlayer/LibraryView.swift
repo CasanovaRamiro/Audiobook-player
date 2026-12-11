@@ -25,6 +25,11 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("Audiobooks")
+            .navigationDestination(for: UUID.self) { folderID in
+                if let folder = library.folders.first(where: { $0.id == folderID }) {
+                    FolderView(folder: folder, library: library, show: show)
+                }
+            }
             .toolbar {
                 if case .ready = library.catalog {
                     ToolbarItemGroup(placement: .topBarTrailing) {
@@ -54,7 +59,7 @@ struct LibraryView: View {
                 }
             }
             .sheet(isPresented: $creatingFolder) {
-                NewFolderView(library: library)
+                NewFolderView(library: library, parentID: nil)
             }
         }
         .sheet(item: $bookAction) { action in
@@ -64,7 +69,9 @@ struct LibraryView: View {
             case .rename(let book):
                 BookRenameView(book: book, playback: playback)
             case .move(let book):
-                MoveBookView(book: book, library: library)
+                MoveBookView(book: book, library: library) {
+                    bookAction = nil
+                }
             }
         }
     }
@@ -101,12 +108,8 @@ struct LibraryView: View {
                         .foregroundStyle(.red)
                 }
 
-                ForEach(catalog.folders) { folder in
-                    NavigationLink {
-                        FolderView(folder: folder, library: library, show: show)
-                    } label: {
-                        Label(folder.name, systemImage: "folder")
-                    }
+                ForEach(catalog.folders.filter { $0.parentID == nil }) { folder in
+                    FolderLink(folder: folder)
                 }
 
                 ForEach(catalog.books.filter { $0.folderID == nil }) { book in
@@ -134,18 +137,48 @@ private struct FolderView: View {
     let library: LibraryStore
     let show: (BookAction) -> Void
 
+    @State private var creatingFolder = false
+
     var body: some View {
+        let folders = library.folders.filter { $0.parentID == folder.id }
         let books = library.books.filter { $0.folderID == folder.id }
         Group {
-            if books.isEmpty {
+            if folders.isEmpty, books.isEmpty {
                 ContentUnavailableView("Empty folder", systemImage: "folder")
             } else {
-                List(books) { book in
-                    BookRow(book: book, show: show)
+                List {
+                    ForEach(folders) { child in
+                        FolderLink(folder: child)
+                    }
+                    ForEach(books) { book in
+                        BookRow(book: book, show: show)
+                    }
                 }
             }
         }
         .navigationTitle(folder.name)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    creatingFolder = true
+                } label: {
+                    Label("New Folder", systemImage: "folder.badge.plus")
+                }
+            }
+        }
+        .sheet(isPresented: $creatingFolder) {
+            NewFolderView(library: library, parentID: folder.id)
+        }
+    }
+}
+
+private struct FolderLink: View {
+    let folder: Folder
+
+    var body: some View {
+        NavigationLink(value: folder.id) {
+            Label(folder.name, systemImage: "folder")
+        }
     }
 }
 
@@ -197,34 +230,63 @@ private struct BookRow: View {
 private struct MoveBookView: View {
     let book: Book
     let library: LibraryStore
+    let close: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var issue: String?
 
     var body: some View {
         NavigationStack {
-            List {
-                if let issue {
-                    Text(issue)
-                        .foregroundStyle(.red)
+            destinationList(in: nil)
+                .navigationDestination(for: UUID.self) { folderID in
+                    if let folder = library.folders.first(where: { $0.id == folderID }) {
+                        destinationList(in: folder)
+                    }
                 }
-                destination("Library Root", systemImage: "books.vertical", folderID: nil)
-                if !library.folders.isEmpty {
-                    Section("Folders") {
-                        ForEach(library.folders) { folder in
-                            destination(folder.name, systemImage: "folder", folderID: folder.id)
-                        }
+        }
+    }
+
+    private func destinationList(in folder: Folder?) -> some View {
+        let folders = library.folders.filter { $0.parentID == folder?.id }
+        return List {
+            if let issue {
+                Text(issue)
+                    .foregroundStyle(.red)
+            }
+            if let folder {
+                Section {
+                    destination("Move Here", systemImage: "folder", folderID: folder.id)
+                } header: {
+                    Text(folderPath(to: folder))
+                }
+            } else {
+                destination("Move to Library Root", systemImage: "books.vertical", folderID: nil)
+            }
+            if !folders.isEmpty {
+                Section("Folders") {
+                    ForEach(folders) { child in
+                        FolderLink(folder: child)
                     }
                 }
             }
-            .navigationTitle("Move Audiobook")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
+        }
+        .navigationTitle(folder?.name ?? "Move Audiobook")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Cancel", action: close)
             }
         }
+    }
+
+    private func folderPath(to folder: Folder) -> String {
+        let folders = library.folders
+        var names = [folder.name]
+        var parentID = folder.parentID
+        while let id = parentID, let parent = folders.first(where: { $0.id == id }) {
+            names.append(parent.name)
+            parentID = parent.parentID
+        }
+        return names.reversed().joined(separator: " / ")
     }
 
     private func destination(_ name: String, systemImage: String, folderID: UUID?) -> some View {
@@ -232,7 +294,7 @@ private struct MoveBookView: View {
         return Button {
             do {
                 try library.moveBook(for: book.id, to: folderID)
-                dismiss()
+                close()
             } catch {
                 issue = error.localizedDescription
             }
@@ -252,6 +314,7 @@ private struct MoveBookView: View {
 
 private struct NewFolderView: View {
     let library: LibraryStore
+    let parentID: UUID?
 
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -284,7 +347,7 @@ private struct NewFolderView: View {
 
     private func save() {
         do {
-            try library.createFolder(named: name)
+            try library.createFolder(named: name, in: parentID)
             dismiss()
         } catch {
             issue = error.localizedDescription

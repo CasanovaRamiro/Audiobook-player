@@ -23,7 +23,11 @@
 - L3 adds named folders at the library root inside the app. The owner confirmed that Save trims surrounding whitespace and newlines and rejects blank names and compares folder names without case sensitivity when checking for duplicates.
 - Create a folder, open it, and return to the library using Back.
 - L4 moves a book from the library root into a folder, between folders, or back to the root. A book appears in one location. Cancel leaves its location alone. A move preserves its audio, ID, and saved progress across reopening.
-- Deliver L4 in its own draft PR for owner review. Subfolders, folder editing, and import inside folders are separate features.
+- Deliver L4 in its own draft PR for owner review.
+- L5 creates named subfolders and moves books into and out of them. Each folder shows its direct children and books. Use Back to return to its parent.
+- The owner confirmed that L5 trims surrounding whitespace and newlines, rejects blank names, and compares sibling names without case sensitivity. Folders with different parents can share a name. The hierarchy has no fixed depth limit. The owner expects to use up to four levels.
+- In L5, browse folders in the move picker and choose **Move Here** to commit. The picker also offers **Move to Library Root**. Cancel leaves the book in its current location.
+- Deliver L5 in its own draft PR for owner review. Moving or renaming existing folders and importing inside a folder are separate features.
 - The owner does not have paid Apple Developer Program membership.
 - Weekly connection to the Mac to refresh a free development installation is acceptable, provided imported books and listening progress are preserved.
 - Preserve the library and per-book progress across normal in-place development-app refreshes. Verify this on the actual iPhone before treating the installation workflow as reliable.
@@ -61,6 +65,7 @@ These translate the user's description into observable checks. The approved impl
 - Leave and reopen the app and resume the same book near its saved position. Exact save frequency and tolerance remain undecided.
 - Reopen after explicit termination and recover saved progress. Continued audio after explicit termination is not promised.
 - Move a book from the root into one folder, then another, then back to the root. Confirm it appears only at its destination, cancel leaves it where it was, and its location and progress survive reopening. Try moving the currently playing book and check that playback continues.
+- Create `Fiction/Author/Series`. Move a book with a saved position into `Series`, return to the root, and quit and reopen the app. Browse to the book and confirm it resumes at the saved position. Move it back to the library root.
 - After importing a locally available file, enable airplane mode and confirm playback, skips, and saved progress still work.
 - Import a book and save a known listening position. Install a refreshed development build over the existing app with the same app identity and signing team, without uninstalling it. Verify the book and position remain available. Repeat after provisioning expiry when practical; ordinary update success alone does not prove the expiry scenario.
 - Confirm deletion semantics before implementing the optional delete action.
