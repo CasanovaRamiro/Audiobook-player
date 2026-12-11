@@ -1,5 +1,33 @@
 # Verify Audiobook Player
 
+## L6 folder renaming, 2026-12-11
+
+Tap the pencil on a folder row at any depth. The form opens with the current name. **Save** trims surrounding whitespace and newlines. Blank names and duplicate sibling names keep the form open with an error. **Cancel** discards the draft.
+
+### Core tests
+
+All 21 Swift Testing tests passed. They cover trimmed names, sibling name rules, and failed catalog writes. The reopen test checks folder IDs and parent links, book locations, saved progress, and audio bytes.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --disable-sandbox --scratch-path .build/xcode
+```
+
+### Simulator compilation
+
+The unsigned generic iOS Simulator build passed with exit code 0. Xcode reported missing operating system version fields for the generic simulator placeholder.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+### Pending owner checks
+
+1. Install the build over the existing app on the iPhone. Confirm the existing folders, books, and saved positions.
+2. Rename `Fiction` and its child `Author` in `Fiction/Author/Series`. Open both renamed folders to check their titles. Use Back to check the names in their parent lists and find `Series` and its books.
+3. Try a blank name, a case-insensitive duplicate in the same folder, and a name that exists under a different parent. Confirm validation matches the sibling rules. Change only the capitalization of a name, then open the form again, edit the name, and tap **Cancel**.
+4. Quit and reopen the app. Confirm the new names and contents persist. Open a book in the renamed hierarchy and check its saved position.
+5. Rename a folder containing the currently playing book. Confirm audio continues and check the lock-screen controls.
+
 ## L5 named subfolders, 2026-12-11
 
 Use **New Folder** inside a folder to create a child. Each folder shows its direct subfolders and books. In the book move picker, browse to a destination and tap **Move Here**, or choose **Move to Library Root** at the top level.

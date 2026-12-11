@@ -1,8 +1,8 @@
 # Continue this project
 
-Named subfolders (L5) are implemented on `codex/l5-named-subfolders`, based on merged L4 PR #6. Use **New Folder** inside a folder to create a child. Use the folder button on a book row to browse destinations, then choose **Move Here** or **Move to Library Root**. The catalog reads legacy catalogs and writes version 3 on its next successful save. See the [L5 verification record](verification.md#l5-named-subfolders-2026-12-11) for the checks and pending iPhone journey.
+Folder renaming (L6) is implemented on `codex/l6-rename-folders`, based on merged L5 PR #7. Tap the pencil on a folder row to edit its name. The catalog saves the name under the existing folder ID, so descendants, book locations, and saved progress are preserved. See the [L6 verification record](verification.md#l6-folder-renaming-2026-12-11) for the checks and pending iPhone journey.
 
-After the owner reviews and merges L5, confirm the scope for L6 folder renaming before implementation. The separate planning checkout contains `docs/library-features-plan.md`.
+Use **New Folder** inside a folder to create a child. Use the folder button on a book row to browse destinations, then choose **Move Here** or **Move to Library Root**. The catalog reads legacy catalogs and writes version 3 on its next successful save. See the [L5 verification record](verification.md#l5-named-subfolders-2026-12-11).
 
 Single-file MP3 import, display-title renaming, and playback navigation are on main. See the verification records for [MP3 import](verification.md#l2-single-file-mp3-books-2026-12-11), [book renaming](verification.md#l1-book-renaming-2026-12-10-and-2026-12-11), and [playback navigation](verification.md#playback-navigation-2026-12-10).
 
