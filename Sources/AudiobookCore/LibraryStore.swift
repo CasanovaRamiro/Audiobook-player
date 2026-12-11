@@ -102,16 +102,21 @@ public final class LibraryStore {
         importState = .failed(error.localizedDescription)
     }
 
-    public func createFolder(named name: String) throws {
+    public func createFolder(named name: String, in parentID: UUID? = nil) throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw LibraryError.invalidFolderName }
         guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
-        guard !library.folders.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+        if let parentID, !library.folders.contains(where: { $0.id == parentID }) {
+            throw LibraryError.missingFolder
+        }
+        guard !library.folders.contains(where: {
+            $0.parentID == parentID && $0.name.caseInsensitiveCompare(name) == .orderedSame
+        }) else {
             throw LibraryError.duplicateFolderName
         }
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        library.folders.append(Folder(id: UUID(), name: name))
+        library.folders.append(Folder(id: UUID(), name: name, parentID: parentID))
         try writeCatalog(library)
     }
 
@@ -247,7 +252,7 @@ public final class LibraryStore {
             case .notAFile: "Choose an audio file from Files."
             case .unreadableSource: "The selected file could not be read. Try downloading it in Files first."
             case .invalidFolderName: "Enter a folder name."
-            case .duplicateFolderName: "A folder with this name already exists."
+            case .duplicateFolderName: "A folder with this name already exists here."
             case .missingFolder: "This folder is unavailable in the library."
             case .unavailableCatalog: "The library is unavailable."
             }

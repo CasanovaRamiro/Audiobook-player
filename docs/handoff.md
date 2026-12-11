@@ -1,8 +1,8 @@
 # Continue this project
 
-Book moves (L4) are implemented on `codex/l4-move-books` from `efa89fb`, where the named folders PR #5 merged. Use the folder button on a book row to move the book to a folder or back to the library root. The catalog reads both older formats and writes version 2 on its next successful save. See the [L4 verification record](verification.md#l4-book-moves-2026-12-11) for the checks and pending iPhone journey.
+Named subfolders (L5) are implemented on `codex/l5-named-subfolders`, based on merged L4 PR #6. Use **New Folder** inside a folder to create a child. Use the folder button on a book row to browse destinations, then choose **Move Here** or **Move to Library Root**. The catalog reads legacy catalogs and writes version 3 on its next successful save. See the [L5 verification record](verification.md#l5-named-subfolders-2026-12-11) for the checks and pending iPhone journey.
 
-Wait for owner review of the L4 draft PR before merging or starting L5 subfolders. The separate planning checkout contains `docs/library-features-plan.md`.
+After the owner reviews and merges L5, confirm the scope for L6 folder renaming before implementation. The separate planning checkout contains `docs/library-features-plan.md`.
 
 Single-file MP3 import, display-title renaming, and playback navigation are on main. See the verification records for [MP3 import](verification.md#l2-single-file-mp3-books-2026-12-11), [book renaming](verification.md#l1-book-renaming-2026-12-10-and-2026-12-11), and [playback navigation](verification.md#playback-navigation-2026-12-10).
 

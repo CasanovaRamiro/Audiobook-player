@@ -73,7 +73,7 @@ struct LibraryStoreTests {
 
     @Test(arguments: [
         "not a catalog",
-        #"{"version":3,"books":[],"folders":[]}"#,
+        #"{"version":4,"books":[],"folders":[]}"#,
         #"{"version":1,"books":[]}"#,
         """
         {"version":2,"books":[{
@@ -83,6 +83,26 @@ struct LibraryStoreTests {
             "position":125,
             "folderID":"00000000-0000-4000-8000-000000000002"
         }],"folders":[]}
+        """,
+        """
+        {"version":3,"books":[],"folders":[
+            {"id":"00000000-0000-4000-8000-000000000001","name":"Fiction"},
+            {"id":"00000000-0000-4000-8000-000000000001","name":"Nonfiction"}
+        ]}
+        """,
+        """
+        {"version":3,"books":[],"folders":[
+            {"id":"00000000-0000-4000-8000-000000000001","name":"Author",
+             "parentID":"00000000-0000-4000-8000-000000000002"}
+        ]}
+        """,
+        """
+        {"version":3,"books":[],"folders":[
+            {"id":"00000000-0000-4000-8000-000000000001","name":"Author",
+             "parentID":"00000000-0000-4000-8000-000000000002"},
+            {"id":"00000000-0000-4000-8000-000000000002","name":"Series",
+             "parentID":"00000000-0000-4000-8000-000000000001"}
+        ]}
         """
     ])
     func unreadableCatalogAndAudioArePreserved(_ invalidJSON: String) async throws {
@@ -238,11 +258,19 @@ struct LibraryStoreTests {
         defer { sandbox.cleanUp() }
         let store = LibraryStore(directory: sandbox.library)
         try store.createFolder(named: "Fiction")
+        let fiction = try #require(store.folders.first)
+        try store.createFolder(named: "Nonfiction")
+        let nonfiction = try #require(store.folders.last)
+        try store.createFolder(named: " \t\nAuthor \n", in: fiction.id)
+        try store.createFolder(named: "Author", in: nonfiction.id)
         let originalFolders = store.folders
         let originalCatalog = try Data(contentsOf: sandbox.catalog)
+        #expect(originalFolders.map(\.name) == ["Fiction", "Nonfiction", "Author", "Author"])
 
-        #expect(throws: (any Error).self) { try store.createFolder(named: " \t\n ") }
+        #expect(throws: (any Error).self) { try store.createFolder(named: " \t\n ", in: fiction.id) }
         #expect(throws: (any Error).self) { try store.createFolder(named: "  fIcTiOn\n") }
+        #expect(throws: (any Error).self) { try store.createFolder(named: "  aUtHoR\n", in: fiction.id) }
+        #expect(throws: (any Error).self) { try store.createFolder(named: "Author", in: UUID()) }
         #expect(store.folders == originalFolders)
         #expect(try Data(contentsOf: sandbox.catalog) == originalCatalog)
     }
@@ -253,6 +281,7 @@ struct LibraryStoreTests {
         try sandbox.seedLegacyCatalog()
         let store = LibraryStore(directory: sandbox.library)
         try store.createFolder(named: "Fiction")
+        let fiction = try #require(store.folders.first)
         let originalFolders = store.folders
         let originalBooks = store.books
         let originalCatalog = try Data(contentsOf: sandbox.catalog)
@@ -261,7 +290,7 @@ struct LibraryStoreTests {
         try files.moveItem(at: sandbox.catalog, to: savedCatalog)
         try files.createDirectory(at: sandbox.catalog, withIntermediateDirectories: false)
 
-        #expect(throws: (any Error).self) { try store.createFolder(named: "Nonfiction") }
+        #expect(throws: (any Error).self) { try store.createFolder(named: "Author", in: fiction.id) }
         #expect(store.folders == originalFolders)
         #expect(store.books == originalBooks)
         #expect(try Data(contentsOf: savedCatalog) == originalCatalog)
@@ -294,6 +323,7 @@ struct LibraryStoreTests {
         let audio = Data("original audiobook bytes".utf8)
         try audio.write(to: audioURL)
         #expect(folders.map(\.id) == [fictionID, nonfictionID])
+        #expect(folders.allSatisfy { $0.parentID == nil })
         #expect(store.books.allSatisfy { $0.folderID == nil })
         #expect(try Data(contentsOf: sandbox.catalog) == oldCatalog)
 
@@ -318,7 +348,57 @@ struct LibraryStoreTests {
         }
         let savedCatalog = try Data(contentsOf: sandbox.catalog)
         let json = try #require(JSONSerialization.jsonObject(with: savedCatalog) as? [String: Any])
-        #expect(json["version"] as? Int == 2)
+        #expect(json["version"] as? Int == 3)
+    }
+
+    @Test func versionTwoCatalogRetainsMembershipAndProgressThroughNestedMoves() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let fictionID = UUID()
+        let savedBooks = try Data(contentsOf: sandbox.catalog)
+        var books = try #require(JSONSerialization.jsonObject(with: savedBooks) as? [[String: Any]])
+        books[0]["folderID"] = fictionID.uuidString
+        let oldCatalog = try JSONSerialization.data(withJSONObject: [
+            "version": 2,
+            "books": books,
+            "folders": [["id": fictionID.uuidString, "name": "Fiction"]]
+        ])
+        try oldCatalog.write(to: sandbox.catalog)
+
+        var store = LibraryStore(directory: sandbox.library)
+        let fiction = try #require(store.folders.first)
+        let book = try #require(store.books.first)
+        let audio = Data("original audiobook bytes".utf8)
+        try audio.write(to: store.audioURL(for: book))
+        #expect(fiction.id == fictionID)
+        #expect(fiction.parentID == nil)
+        #expect(book.folderID == fictionID)
+        #expect(book.position == 125)
+        #expect(try Data(contentsOf: sandbox.catalog) == oldCatalog)
+
+        try store.createFolder(named: "Author", in: fiction.id)
+        let author = try #require(store.folders.last)
+        try store.createFolder(named: "Series", in: author.id)
+        let series = try #require(store.folders.last)
+        let folders = store.folders
+        #expect(folders.map(\.parentID) == [nil, fiction.id, author.id])
+
+        let destinations: [UUID?] = [series.id, author.id, nil]
+        for destination in destinations {
+            try store.moveBook(for: book.id, to: destination)
+            store = LibraryStore(directory: sandbox.library)
+            let restored = try #require(store.books.first)
+            #expect(store.folders == folders)
+            #expect(restored.folderID == destination)
+            #expect(restored.id == book.id)
+            #expect(restored.title == book.title)
+            #expect(restored.audioFilePath == book.audioFilePath)
+            #expect(restored.position == book.position)
+            #expect(restored.duration == book.duration)
+            #expect(restored.lastPlayed == book.lastPlayed)
+            #expect(try Data(contentsOf: store.audioURL(for: restored)) == audio)
+        }
     }
 
     @Test func missingBookOrDestinationLeavesTheCatalogIntact() throws {
@@ -373,20 +453,23 @@ struct LibraryStoreTests {
 
         await store.importBook(from: sandbox.source) { _ in
             try await MainActor.run {
-                try store.createFolder(named: "Nonfiction")
-                try store.moveBook(for: book.id, to: fiction.id)
+                try store.createFolder(named: "Author", in: fiction.id)
+                let author = try #require(store.folders.last)
+                try store.moveBook(for: book.id, to: author.id)
             }
             return 3600
         }
-        #expect(store.books.first?.folderID == fiction.id)
+        let author = try #require(store.folders.last)
+        #expect(store.books.first?.folderID == author.id)
         _ = try store.renameBook(for: book.id, to: "Edited Title")
         try store.saveProgress(for: book.id, position: 250, duration: 3600)
 
         let reopened = LibraryStore(directory: sandbox.library)
-        #expect(reopened.folders.map(\.name) == ["Fiction", "Nonfiction"])
+        #expect(reopened.folders.map(\.name) == ["Fiction", "Author"])
+        #expect(reopened.folders.map(\.parentID) == [nil, fiction.id])
         #expect(reopened.folders == store.folders)
         #expect(reopened.books.map(\.title) == ["Edited Title", "Second", "Sample"])
-        #expect(reopened.books.map(\.folderID) == [fiction.id, nil, nil])
+        #expect(reopened.books.map(\.folderID) == [author.id, nil, nil])
         #expect(reopened.books.first?.position == 250)
     }
 
