@@ -1,8 +1,8 @@
 # Continue this project
 
-Single-file MP3 import (L2) is implemented on `codex/l2-single-file-mp3`, based on `origin/main` at `a755d78`. Playback navigation PR #2 and display-title renaming PR #3 merged before L2 began. The Files picker and audio validator accept M4B and MP3 files, one book per import. See the [L2 verification record](verification.md#l2-single-file-mp3-books-2026-12-11) for the simulator compilation and pending owner checks. Deliver L2 in its own draft PR. Wait for owner review before merging or starting the next library feature. The separate planning checkout contains the library feature plan.
+Named top-level folders (L3) are implemented on `codex/l3-named-folders`, based on `origin/main` at `95ddc70`. The library can create folders and open their empty views. The catalog loads legacy book arrays and saves books and folders together. See the [L3 verification record](verification.md#l3-named-folders-2026-12-11) for checks and the pending iPhone journey. Deliver L3 in its own draft PR and wait for owner review before merging or moving books into folders in L4. The separate planning checkout contains the library feature plan.
 
-See [L1 verification](verification.md#l1-book-renaming-2026-12-10-and-2026-12-11) for the rename editor and [playback navigation verification](verification.md#playback-navigation-2026-12-10) for timeline seeking and skip controls.
+Single-file MP3 import, display-title renaming, and playback navigation are on main. See the verification records for [MP3 import](verification.md#l2-single-file-mp3-books-2026-12-11), [book renaming](verification.md#l1-book-renaming-2026-12-10-and-2026-12-11), and [playback navigation](verification.md#playback-navigation-2026-12-10).
 
 ## P1 checkpoint, 2026-12-10
 

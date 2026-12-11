@@ -13,11 +13,11 @@ struct LibraryStoreTests {
 
         let store = LibraryStore(directory: sandbox.library)
 
-        guard case .ready(let books) = store.catalog else {
+        guard case .ready(let catalog) = store.catalog else {
             Issue.record("Expected a ready catalog on first launch")
             return
         }
-        #expect(books.isEmpty)
+        #expect(catalog.books.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: orphan.path), "Interrupted first import is still on disk")
     }
 
@@ -71,7 +71,12 @@ struct LibraryStoreTests {
         #expect(LibraryStore(directory: sandbox.library).books.isEmpty)
     }
 
-    @Test func unreadableCatalogAndAudioArePreserved() async throws {
+    @Test(arguments: [
+        "not a catalog",
+        #"{"version":2,"books":[],"folders":[]}"#,
+        #"{"version":1,"books":[]}"#
+    ])
+    func unreadableCatalogAndAudioArePreserved(_ invalidJSON: String) async throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }
         try FileManager.default.createDirectory(at: sandbox.audio, withIntermediateDirectories: true)
@@ -83,7 +88,7 @@ struct LibraryStoreTests {
             try data.write(to: url)
         }
         let catalog = sandbox.library.appendingPathComponent("library.json")
-        let invalidData = Data("not a catalog".utf8)
+        let invalidData = Data(invalidJSON.utf8)
         try invalidData.write(to: catalog)
 
         let store = LibraryStore(directory: sandbox.library)
@@ -92,6 +97,7 @@ struct LibraryStoreTests {
             return
         }
         await store.importBook(from: sandbox.source) { _ in 100 }
+        #expect(throws: (any Error).self) { try store.createFolder(named: "Fiction") }
         #expect(try Data(contentsOf: catalog) == invalidData)
         #expect(Set(try FileManager.default.contentsOfDirectory(atPath: sandbox.audio.path))
             == Set(audioFiles.keys.map(\.lastPathComponent)))
@@ -175,6 +181,107 @@ struct LibraryStoreTests {
         try files.removeItem(at: sandbox.catalog)
         try files.moveItem(at: savedCatalog, to: sandbox.catalog)
         #expect(LibraryStore(directory: sandbox.library).books == existing)
+    }
+
+    @Test func foldersMigrateLegacyCatalogWithBooksAndAudioIntact() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let originalCatalog = try Data(contentsOf: sandbox.catalog)
+        let originalBooks = try JSONDecoder().decode([Book].self, from: originalCatalog)
+        for book in originalBooks {
+            let url = sandbox.library.appendingPathComponent(book.audioFilePath)
+            try Data(book.id.uuidString.utf8).write(to: url)
+        }
+
+        let store = LibraryStore(directory: sandbox.library)
+        #expect(store.books == originalBooks)
+        #expect(store.folders.isEmpty)
+        #expect(try Data(contentsOf: sandbox.catalog) == originalCatalog)
+        try store.createFolder(named: "Fiction")
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        #expect(reopened.books == originalBooks)
+        #expect(reopened.folders.map(\.name) == ["Fiction"])
+        for book in reopened.books {
+            let url = try reopened.audioURL(for: book)
+            #expect(try Data(contentsOf: url) == Data(book.id.uuidString.utf8))
+        }
+    }
+
+    @Test func folderNamesAndIDsSurviveReopeningAnEmptyLibrary() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let store = LibraryStore(directory: sandbox.library)
+        try store.createFolder(named: " \t\nFiction\n ")
+        try store.createFolder(named: "Nonfiction")
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        #expect(reopened.books.isEmpty)
+        #expect(reopened.folders.map(\.name) == ["Fiction", "Nonfiction"])
+        #expect(Set(reopened.folders.map(\.id)).count == 2)
+        #expect(reopened.folders == store.folders)
+    }
+
+    @Test func invalidFolderNamesLeaveSavedCatalogIntact() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let store = LibraryStore(directory: sandbox.library)
+        try store.createFolder(named: "Fiction")
+        let originalFolders = store.folders
+        let originalCatalog = try Data(contentsOf: sandbox.catalog)
+
+        #expect(throws: (any Error).self) { try store.createFolder(named: " \t\n ") }
+        #expect(throws: (any Error).self) { try store.createFolder(named: "  fIcTiOn\n") }
+        #expect(store.folders == originalFolders)
+        #expect(try Data(contentsOf: sandbox.catalog) == originalCatalog)
+    }
+
+    @Test func unsuccessfulFolderSaveKeepsThePreviousCatalog() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        try store.createFolder(named: "Fiction")
+        let originalFolders = store.folders
+        let originalBooks = store.books
+        let originalCatalog = try Data(contentsOf: sandbox.catalog)
+        let savedCatalog = sandbox.library.appendingPathComponent("saved-library.json")
+        let files = FileManager.default
+        try files.moveItem(at: sandbox.catalog, to: savedCatalog)
+        try files.createDirectory(at: sandbox.catalog, withIntermediateDirectories: false)
+
+        #expect(throws: (any Error).self) { try store.createFolder(named: "Nonfiction") }
+        #expect(store.folders == originalFolders)
+        #expect(store.books == originalBooks)
+        #expect(try Data(contentsOf: savedCatalog) == originalCatalog)
+        try files.removeItem(at: sandbox.catalog)
+        try files.moveItem(at: savedCatalog, to: sandbox.catalog)
+        let reopened = LibraryStore(directory: sandbox.library)
+        #expect(reopened.folders == originalFolders)
+        #expect(reopened.books == originalBooks)
+    }
+
+    @Test func bookWritesKeepFoldersAddedDuringImport() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try Data("sample audio bytes".utf8).write(to: sandbox.source)
+        let store = LibraryStore(directory: sandbox.library)
+        try store.createFolder(named: "Fiction")
+
+        await store.importBook(from: sandbox.source) { _ in
+            try await MainActor.run { try store.createFolder(named: "Nonfiction") }
+            return 3600
+        }
+        let book = try #require(store.books.first)
+        _ = try store.renameBook(for: book.id, to: "Edited Title")
+        try store.saveProgress(for: book.id, position: 125, duration: 3600)
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        #expect(reopened.folders.map(\.name) == ["Fiction", "Nonfiction"])
+        #expect(reopened.folders == store.folders)
+        #expect(reopened.books.map(\.title) == ["Edited Title"])
+        #expect(reopened.books.map(\.position) == [125])
     }
 
     private struct RejectedAudio: Error {}

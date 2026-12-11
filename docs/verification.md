@@ -1,5 +1,35 @@
 # Verify Audiobook Player
 
+## L3 named folders, 2026-12-11
+
+Create a named folder from the library root. Tap a folder to open its empty view and use Back to return to the library. Folders appear in creation order above the books.
+
+The catalog loads legacy book arrays as-is. The first successful catalog save writes the versioned catalog with books and folders. Pre-L3 builds cannot open that new format. An unsupported or unreadable catalog stays on disk with its audio files.
+
+### Core tests
+
+All 14 Swift Testing tests passed. Coverage includes legacy book fields and audio bytes, folder names and IDs across launch, invalid and duplicate names, failed writes, and unreadable catalog preservation. The tests also create a folder during import and verify that the import, rename, and progress writes preserve both folders.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --disable-sandbox --scratch-path .build/xcode
+```
+
+### Simulator compilation
+
+The unsigned generic iOS Simulator build passed with exit code 0. Xcode reported missing operating system version fields for the generic simulator placeholder.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+### Pending owner checks
+
+1. Install the build over the existing iPhone app. Confirm the library still shows the existing books and their saved positions.
+2. From the library root, tap **New Folder**. Create two folders, including one with surrounding spaces. Confirm the saved name has no leading or trailing spaces.
+3. Submit a blank name and a duplicate with different capitalization. Confirm each error keeps the form open. Tap **Cancel** and confirm the folder list is unchanged.
+4. Open each folder and confirm it shows an empty view. Tap Back to return to the library.
+5. Quit and reopen the app. Confirm both folders retain their names and an existing book resumes from its saved position.
+
 ## L2 single-file MP3 books, 2026-12-11
 
 Each import accepts one M4B or MP3 file and adds one audiobook. The importer uses the existing audio validation and catalog write.

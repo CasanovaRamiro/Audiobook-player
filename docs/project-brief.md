@@ -20,6 +20,8 @@
 - Deliver L1 in its own draft PR. Owner interaction review remains required before merge.
 - For L1 performance verification, the owner approved a synthetic 100-book catalog and a 250 ms rename budget with uninterrupted playback. Core persistence timing and live playback observations are separate checks.
 - Deletion remains outside L1.
+- L3 adds named folders at the library root inside the app. The owner confirmed that Save trims surrounding whitespace and newlines and rejects blank names and compares folder names without case sensitivity when checking for duplicates.
+- Create a folder, open its empty view, and return to the library using Back. Books stay at the root in L3. Moving books, subfolders, folder editing, and import inside folders are separate features.
 - The owner does not have paid Apple Developer Program membership.
 - Weekly connection to the Mac to refresh a free development installation is acceptable, provided imported books and listening progress are preserved.
 - Preserve the library and per-book progress across normal in-place development-app refreshes. Verify this on the actual iPhone before treating the installation workflow as reliable.
@@ -33,6 +35,7 @@
 - Imported books remain available inside the app independently of the original file. This awaits confirmation.
 - Cloud sync, accounts, online audiobook catalogs, and purchases are unnecessary for the first version. This awaits confirmation.
 - The player previews the time while dragging and seeks on release. The timeline is available when the audiobook has a known duration.
+- L3 lists folders in creation order, before books.
 
 ## Unresolved decisions
 

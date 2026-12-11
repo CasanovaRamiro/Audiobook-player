@@ -5,6 +5,7 @@ struct LibraryView: View {
     let library: LibraryStore
     let playback: PlaybackController
 
+    @State private var creatingFolder = false
     @State private var choosingFile = false
     @State private var showingPlayer = false
     @State private var renamingBook: Book?
@@ -13,8 +14,8 @@ struct LibraryView: View {
         NavigationStack {
             Group {
                 switch library.catalog {
-                case .ready(let books):
-                    libraryContent(books)
+                case .ready(let catalog):
+                    libraryContent(catalog)
                 case .unavailable:
                     ContentUnavailableView(
                         "Library unavailable",
@@ -26,7 +27,12 @@ struct LibraryView: View {
             .navigationTitle("Audiobooks")
             .toolbar {
                 if case .ready = library.catalog {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button {
+                            creatingFolder = true
+                        } label: {
+                            Label("New Folder", systemImage: "folder.badge.plus")
+                        }
                         Button {
                             choosingFile = true
                         } label: {
@@ -47,6 +53,9 @@ struct LibraryView: View {
                     library.reportImportFailure(error)
                 }
             }
+            .sheet(isPresented: $creatingFolder) {
+                NewFolderView(library: library)
+            }
             .sheet(isPresented: $showingPlayer) {
                 PlayerView(playback: playback)
             }
@@ -62,8 +71,8 @@ struct LibraryView: View {
     }
 
     @ViewBuilder
-    private func libraryContent(_ books: [Book]) -> some View {
-        if books.isEmpty, case .idle = library.importState {
+    private func libraryContent(_ catalog: LibraryCatalog) -> some View {
+        if catalog.books.isEmpty, catalog.folders.isEmpty, case .idle = library.importState {
             ContentUnavailableView(
                 "No audiobooks",
                 systemImage: "books.vertical",
@@ -81,7 +90,16 @@ struct LibraryView: View {
                         .foregroundStyle(.red)
                 }
 
-                ForEach(books) { book in
+                ForEach(catalog.folders) { folder in
+                    NavigationLink {
+                        ContentUnavailableView("Empty folder", systemImage: "folder")
+                            .navigationTitle(folder.name)
+                    } label: {
+                        Label(folder.name, systemImage: "folder")
+                    }
+                }
+
+                ForEach(catalog.books) { book in
                     HStack(spacing: 8) {
                         Button {
                             playback.open(book)
@@ -112,6 +130,48 @@ struct LibraryView: View {
                     .buttonStyle(.plain)
                 }
             }
+        }
+    }
+}
+
+private struct NewFolderView: View {
+    let library: LibraryStore
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var issue: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Name", text: $name)
+                    .submitLabel(.done)
+                    .onSubmit(save)
+                    .onChange(of: name) { _, _ in issue = nil }
+                if let issue {
+                    Text(issue)
+                        .foregroundStyle(.red)
+                }
+            }
+            .navigationTitle("New Folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                }
+            }
+        }
+    }
+
+    private func save() {
+        do {
+            try library.createFolder(named: name)
+            dismiss()
+        } catch {
+            issue = error.localizedDescription
         }
     }
 }

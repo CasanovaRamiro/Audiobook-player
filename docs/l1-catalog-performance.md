@@ -23,7 +23,7 @@ The separate live fixture has 100 catalog entries, two original synthetic audio 
 
 ## Reproduce
 
-Run from the feature checkout with full Xcode selected and an iOS simulator booted. Set `simulator_id` to that simulator’s UUID. No app install or library-container change is performed by these commands.
+Run from the L1 feature checkout at `4221097` with full Xcode selected and an iOS simulator booted. Set `simulator_id` to that simulator’s UUID. No app install or library-container change is performed by these commands.
 
 ```sh
 simulator_id=4B90EB67-59AE-4B37-BB2A-8142C700B114

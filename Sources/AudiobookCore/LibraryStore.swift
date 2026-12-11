@@ -5,7 +5,7 @@ import Observation
 @Observable
 public final class LibraryStore {
     public enum Catalog {
-        case ready([Book])
+        case ready(LibraryCatalog)
         case unavailable
     }
 
@@ -19,8 +19,13 @@ public final class LibraryStore {
     public private(set) var importState: ImportState = .idle
 
     public var books: [Book] {
-        guard case let .ready(books) = catalog else { return [] }
-        return books
+        guard case let .ready(library) = catalog else { return [] }
+        return library.books
+    }
+
+    public var folders: [Folder] {
+        guard case let .ready(library) = catalog else { return [] }
+        return library.folders
     }
 
     private let directory: URL
@@ -32,14 +37,14 @@ public final class LibraryStore {
         let url = directory.appendingPathComponent("library.json")
         do {
             let data = try Data(contentsOf: url)
-            catalog = .ready(try JSONDecoder().decode([Book].self, from: data))
+            catalog = .ready(try LibraryCatalog.decode(data))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile && Self.isAbsent(url) {
-            catalog = .ready([])
+            catalog = .ready(LibraryCatalog())
         } catch {
             catalog = .unavailable
         }
-        if case let .ready(books) = catalog {
-            removeUnreferencedAudio(keeping: books)
+        if case let .ready(library) = catalog {
+            removeUnreferencedAudio(keeping: library.books)
         }
     }
 
@@ -81,7 +86,9 @@ public final class LibraryStore {
                 audioFilePath: "Audio/" + fileName,
                 duration: PlaybackTime.knownDuration(duration)
             )
-            try writeCatalog(books + [book])
+            guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+            library.books.append(book)
+            try writeCatalog(library)
             saved = true
             importState = .idle
         } catch is CancellationError {
@@ -95,27 +102,40 @@ public final class LibraryStore {
         importState = .failed(error.localizedDescription)
     }
 
+    public func createFolder(named name: String) throws {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw LibraryError.invalidFolderName }
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        guard !library.folders.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+            throw LibraryError.duplicateFolderName
+        }
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        library.folders.append(Folder(id: UUID(), name: name))
+        try writeCatalog(library)
+    }
+
     public func renameBook(for id: UUID, to title: String) throws -> Book {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw LibraryError.invalidTitle }
-        guard case .ready(var books) = catalog,
-              let index = books.firstIndex(where: { $0.id == id }) else {
+        guard case .ready(var library) = catalog,
+              let index = library.books.firstIndex(where: { $0.id == id }) else {
             throw LibraryError.missingBook
         }
-        books[index].title = title
-        try writeCatalog(books)
-        return books[index]
+        library.books[index].title = title
+        try writeCatalog(library)
+        return library.books[index]
     }
 
     public func saveProgress(for id: UUID, position: TimeInterval, duration: TimeInterval) throws {
-        guard case .ready(var books) = catalog,
-              let index = books.firstIndex(where: { $0.id == id }) else {
+        guard case .ready(var library) = catalog,
+              let index = library.books.firstIndex(where: { $0.id == id }) else {
             throw LibraryError.missingBook
         }
-        books[index].duration = PlaybackTime.knownDuration(duration) ?? books[index].duration
-        books[index].position = PlaybackTime.clamp(position, duration: books[index].duration)
-        books[index].lastPlayed = Date()
-        try writeCatalog(books)
+        library.books[index].duration = PlaybackTime.knownDuration(duration) ?? library.books[index].duration
+        library.books[index].position = PlaybackTime.clamp(position, duration: library.books[index].duration)
+        library.books[index].lastPlayed = Date()
+        try writeCatalog(library)
     }
 
     private static func isAbsent(_ url: URL) -> Bool {
@@ -150,14 +170,14 @@ public final class LibraryStore {
         }
     }
 
-    private func writeCatalog(_ books: [Book]) throws {
-        let data = try JSONEncoder().encode(books)
+    private func writeCatalog(_ library: LibraryCatalog) throws {
+        let data = try JSONEncoder().encode(library)
         #if os(iOS)
         try data.write(to: catalogURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
         try data.write(to: catalogURL, options: .atomic)
         #endif
-        catalog = .ready(books)
+        catalog = .ready(library)
     }
 
     private nonisolated static func copyAudio(from source: URL, to destination: URL) async throws {
@@ -201,6 +221,9 @@ public final class LibraryStore {
         case missingBook
         case notAFile
         case unreadableSource
+        case invalidFolderName
+        case duplicateFolderName
+        case unavailableCatalog
 
         var errorDescription: String? {
             switch self {
@@ -209,6 +232,9 @@ public final class LibraryStore {
             case .missingBook: "This audiobook is unavailable in the library."
             case .notAFile: "Choose an audio file from Files."
             case .unreadableSource: "The selected file could not be read. Try downloading it in Files first."
+            case .invalidFolderName: "Enter a folder name."
+            case .duplicateFolderName: "A folder with this name already exists."
+            case .unavailableCatalog: "The library is unavailable."
             }
         }
     }
