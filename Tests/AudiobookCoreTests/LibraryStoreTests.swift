@@ -301,6 +301,90 @@ struct LibraryStoreTests {
         #expect(reopened.books == originalBooks)
     }
 
+    @Test func renamedFoldersKeepHierarchyBooksAndAudioAcrossReopening() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        try store.createFolder(named: "Fiction")
+        let fiction = try #require(store.folders.last)
+        try store.createFolder(named: "Author", in: fiction.id)
+        let author = try #require(store.folders.last)
+        try store.createFolder(named: "Series", in: author.id)
+        let series = try #require(store.folders.last)
+
+        let first = try #require(store.books.first)
+        let second = try #require(store.books.last)
+        try store.moveBook(for: first.id, to: series.id)
+        try store.moveBook(for: second.id, to: fiction.id)
+        let originalBooks = store.books
+        for book in originalBooks {
+            try Data(book.id.uuidString.utf8).write(to: store.audioURL(for: book))
+        }
+
+        try store.renameFolder(for: fiction.id, to: " \t\nNovels\n ")
+        let reopened = LibraryStore(directory: sandbox.library)
+        try reopened.renameFolder(for: author.id, to: "Authors")
+        let restored = LibraryStore(directory: sandbox.library)
+        #expect(restored.folders.map(\.name) == ["Novels", "Authors", "Series"])
+        #expect(restored.folders.map(\.id) == [fiction.id, author.id, series.id])
+        #expect(restored.folders.map(\.parentID) == [nil, fiction.id, author.id])
+        #expect(restored.books == originalBooks)
+        for book in restored.books {
+            #expect(try Data(contentsOf: restored.audioURL(for: book)) == Data(book.id.uuidString.utf8))
+        }
+    }
+
+    @Test func folderRenamesUseSiblingNameRules() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let store = LibraryStore(directory: sandbox.library)
+        try store.createFolder(named: "Fiction")
+        let fiction = try #require(store.folders.last)
+        try store.createFolder(named: "Nonfiction")
+        let nonfiction = try #require(store.folders.last)
+        try store.createFolder(named: "Author", in: fiction.id)
+        let author = try #require(store.folders.last)
+        try store.createFolder(named: "Series", in: fiction.id)
+        try store.createFolder(named: "History", in: nonfiction.id)
+
+        let originalFolders = store.folders
+        let originalCatalog = try Data(contentsOf: sandbox.catalog)
+        #expect(throws: (any Error).self) { try store.renameFolder(for: fiction.id, to: " \t\n ") }
+        #expect(throws: (any Error).self) { try store.renameFolder(for: UUID(), to: "Novels") }
+        #expect(throws: (any Error).self) { try store.renameFolder(for: fiction.id, to: " nonfiction\n") }
+        #expect(throws: (any Error).self) { try store.renameFolder(for: author.id, to: " sErIeS\n") }
+        #expect(store.folders == originalFolders)
+        #expect(try Data(contentsOf: sandbox.catalog) == originalCatalog)
+
+        try store.renameFolder(for: author.id, to: "Author")
+        #expect(store.folders == originalFolders)
+        try store.renameFolder(for: fiction.id, to: "FICTION")
+        try store.renameFolder(for: author.id, to: "History")
+        let reopened = LibraryStore(directory: sandbox.library)
+        #expect(reopened.folders.map(\.name) == ["FICTION", "Nonfiction", "History", "Series", "History"])
+    }
+
+    @Test func unsuccessfulFolderRenameKeepsThePreviousName() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let store = LibraryStore(directory: sandbox.library)
+        try store.createFolder(named: "Fiction")
+        let folder = try #require(store.folders.first)
+        let originalCatalog = try Data(contentsOf: sandbox.catalog)
+        let savedCatalog = sandbox.library.appendingPathComponent("saved-library.json")
+        let files = FileManager.default
+        try files.moveItem(at: sandbox.catalog, to: savedCatalog)
+        try files.createDirectory(at: sandbox.catalog, withIntermediateDirectories: false)
+
+        #expect(throws: (any Error).self) { try store.renameFolder(for: folder.id, to: "Novels") }
+        #expect(store.folders == [folder])
+        #expect(try Data(contentsOf: savedCatalog) == originalCatalog)
+        try files.removeItem(at: sandbox.catalog)
+        try files.moveItem(at: savedCatalog, to: sandbox.catalog)
+        #expect(LibraryStore(directory: sandbox.library).folders == [folder])
+    }
+
     @Test func movesFromAVersionOneCatalogSurviveReopening() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }

@@ -120,6 +120,24 @@ public final class LibraryStore {
         try writeCatalog(library)
     }
 
+    public func renameFolder(for id: UUID, to name: String) throws {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw LibraryError.invalidFolderName }
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        guard let index = library.folders.firstIndex(where: { $0.id == id }) else {
+            throw LibraryError.missingFolder
+        }
+        let folder = library.folders[index]
+        guard !library.folders.contains(where: {
+            $0.id != id && $0.parentID == folder.parentID && $0.name.caseInsensitiveCompare(name) == .orderedSame
+        }) else {
+            throw LibraryError.duplicateFolderName
+        }
+
+        library.folders[index] = Folder(id: id, name: name, parentID: folder.parentID)
+        try writeCatalog(library)
+    }
+
     public func renameBook(for id: UUID, to title: String) throws -> Book {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw LibraryError.invalidTitle }

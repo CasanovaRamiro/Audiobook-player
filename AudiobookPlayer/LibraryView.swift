@@ -9,6 +9,7 @@ struct LibraryView: View {
     @State private var creatingFolder = false
     @State private var choosingFile = false
     @State private var bookAction: BookAction?
+    @State private var renamingFolder: Folder?
 
     var body: some View {
         NavigationStack {
@@ -26,9 +27,7 @@ struct LibraryView: View {
             }
             .navigationTitle("Audiobooks")
             .navigationDestination(for: UUID.self) { folderID in
-                if let folder = library.folders.first(where: { $0.id == folderID }) {
-                    FolderView(folder: folder, library: library, show: show)
-                }
+                FolderView(folderID: folderID, library: library, show: show, renamingFolder: $renamingFolder)
             }
             .toolbar {
                 if case .ready = library.catalog {
@@ -61,6 +60,9 @@ struct LibraryView: View {
             .sheet(isPresented: $creatingFolder) {
                 NewFolderView(library: library, parentID: nil)
             }
+        }
+        .sheet(item: $renamingFolder) { folder in
+            FolderRenameView(folder: folder, library: library)
         }
         .sheet(item: $bookAction) { action in
             switch action {
@@ -109,7 +111,7 @@ struct LibraryView: View {
                 }
 
                 ForEach(catalog.folders.filter { $0.parentID == nil }) { folder in
-                    FolderLink(folder: folder)
+                    FolderRow(folder: folder) { renamingFolder = folder }
                 }
 
                 ForEach(catalog.books.filter { $0.folderID == nil }) { book in
@@ -133,22 +135,25 @@ private enum BookAction: Identifiable {
 }
 
 private struct FolderView: View {
-    let folder: Folder
+    let folderID: UUID
     let library: LibraryStore
     let show: (BookAction) -> Void
+    @Binding var renamingFolder: Folder?
 
     @State private var creatingFolder = false
 
     var body: some View {
-        let folders = library.folders.filter { $0.parentID == folder.id }
-        let books = library.books.filter { $0.folderID == folder.id }
+        let folders = library.folders
+        let folder = folders.first { $0.id == folderID }
+        let children = folders.filter { $0.parentID == folderID }
+        let books = library.books.filter { $0.folderID == folderID }
         Group {
-            if folders.isEmpty, books.isEmpty {
+            if children.isEmpty, books.isEmpty {
                 ContentUnavailableView("Empty folder", systemImage: "folder")
             } else {
                 List {
-                    ForEach(folders) { child in
-                        FolderLink(folder: child)
+                    ForEach(children) { child in
+                        FolderRow(folder: child) { renamingFolder = child }
                     }
                     ForEach(books) { book in
                         BookRow(book: book, show: show)
@@ -156,7 +161,7 @@ private struct FolderView: View {
                 }
             }
         }
-        .navigationTitle(folder.name)
+        .navigationTitle(folder?.name ?? "")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -167,7 +172,27 @@ private struct FolderView: View {
             }
         }
         .sheet(isPresented: $creatingFolder) {
-            NewFolderView(library: library, parentID: folder.id)
+            NewFolderView(library: library, parentID: folderID)
+        }
+    }
+}
+
+private struct FolderRow: View {
+    let folder: Folder
+    let rename: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            FolderLink(folder: folder)
+            Spacer()
+            Button(action: rename) {
+                Image(systemName: "pencil")
+                    .foregroundStyle(.tint)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Rename folder \(folder.name)")
         }
     }
 }
@@ -309,6 +334,55 @@ private struct MoveBookView: View {
             }
         }
         .disabled(isCurrent)
+    }
+}
+
+private struct FolderRenameView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var issue: String?
+
+    private let folderID: UUID
+    private let library: LibraryStore
+
+    init(folder: Folder, library: LibraryStore) {
+        folderID = folder.id
+        self.library = library
+        _name = State(initialValue: folder.name)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Name", text: $name)
+                    .submitLabel(.done)
+                    .onSubmit(save)
+                    .onChange(of: name) { _, _ in issue = nil }
+                if let issue {
+                    Text(issue)
+                        .foregroundStyle(.red)
+                }
+            }
+            .navigationTitle("Rename Folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                }
+            }
+        }
+    }
+
+    private func save() {
+        do {
+            try library.renameFolder(for: folderID, to: name)
+            dismiss()
+        } catch {
+            issue = error.localizedDescription
+        }
     }
 }
 
