@@ -5,6 +5,7 @@
 - Build a polished mobile audiobook player for the user's own iPhone 16. The sole initial user is the project owner.
 - The connected device is an iPhone 16 Pro running iOS 27.2.1. Xcode 27.2 is installed and builds the app.
 - Use the owner's existing M4B audiobook files. The owner confirmed successful import and playback of a real file on the iPhone.
+- Import one playable, unprotected MP3 from Files as one audiobook. Grouped MP3 import is a separate feature.
 - The owner already has the files on a computer and transfers them to the iPhone using AirDrop. Acquiring or downloading audiobooks is outside the app's scope.
 - The files already play in an existing Apple app. The owner is unsure of its name, possibly iMovie, and finds its listening experience poor.
 - Playback must work offline after import.

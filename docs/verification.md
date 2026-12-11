@@ -1,5 +1,25 @@
 # Verify Audiobook Player
 
+## L2 single-file MP3 books, 2026-12-11
+
+Each import accepts one M4B or MP3 file and adds one audiobook. The importer uses the existing audio validation and catalog write.
+
+### Simulator compilation
+
+The unsigned iOS Simulator build passed with exit code 0. Xcode reported missing version fields for the generic simulator placeholder. Compilation leaves Files selection and MP3 decoding unverified.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+### Pending owner checks
+
+- Import a real MP3 through Files and confirm it appears as one book.
+- Play, pause, seek on the timeline, and use the skip controls. Pause at a known position, quit the app, and reopen it. Enable airplane mode and confirm the MP3 resumes from the saved position.
+- Import and play an M4B. Open an existing M4B and confirm its saved position is available.
+- Select a corrupt MP3. Confirm the app shows an import error, adds no library entry, and leaves no copy in its audio directory.
+- Lock the iPhone while playing an MP3. Confirm playback continues and use the system play, pause, and skip controls.
+
 ## L1 book renaming, 2026-12-10 and 2026-12-11
 
 L1 starts from accepted main `aa50f6d`, after playback-navigation PR #2 merged. Book title changes use the existing atomic catalog write. Catalog format, book IDs, audio paths, and progress are preserved. Surrounding whitespace and newlines are trimmed. Blank titles fail with an inline message; duplicate titles are allowed.
