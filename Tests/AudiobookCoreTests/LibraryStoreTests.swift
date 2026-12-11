@@ -100,16 +100,117 @@ struct LibraryStoreTests {
         }
     }
 
+    @Test func renamedLegacyBookKeepsAudioAndProgressOnReopen() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let book = try #require(store.books.first)
+        let second = try #require(store.books.last)
+        let audioURL = try store.audioURL(for: book)
+        let originalAudio = Data("original audiobook bytes".utf8)
+        try originalAudio.write(to: audioURL)
+
+        let renamed = try store.renameBook(for: book.id, to: " \t\nEdited Title\n ")
+        #expect(renamed.title == "Edited Title")
+        #expect(renamed.id == book.id)
+        #expect(renamed.audioFilePath == book.audioFilePath)
+        #expect(renamed.duration == book.duration)
+        #expect(renamed.position == book.position)
+        #expect(renamed.lastPlayed == book.lastPlayed)
+        #expect(store.books == [renamed, second])
+        #expect(LibraryStore(directory: sandbox.library).books == [renamed, second])
+
+        try store.saveProgress(for: book.id, position: 250, duration: 3600)
+        let reopened = LibraryStore(directory: sandbox.library)
+        let resumedBook = try #require(reopened.books.first)
+        #expect(resumedBook.title == "Edited Title")
+        #expect(resumedBook.position == 250)
+        #expect(try reopened.audioURL(for: resumedBook) == audioURL)
+        #expect(try Data(contentsOf: audioURL) == originalAudio)
+    }
+
+    @Test func twoBooksCanShareARenamedTitle() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let book = try #require(store.books.first)
+
+        _ = try store.renameBook(for: book.id, to: "Second")
+        let reopened = LibraryStore(directory: sandbox.library)
+        #expect(reopened.books.map(\.title) == ["Second", "Second"])
+        #expect(reopened.books.map(\.id) == store.books.map(\.id))
+    }
+
+    @Test func invalidOrMissingRenameLeavesTheCatalogIntact() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let existing = store.books
+        let originalCatalog = try Data(contentsOf: sandbox.catalog)
+        let book = try #require(existing.first)
+
+        #expect(throws: (any Error).self) { try store.renameBook(for: book.id, to: " \t\n ") }
+        #expect(throws: (any Error).self) { try store.renameBook(for: UUID(), to: "New Title") }
+        #expect(store.books == existing)
+        #expect(try Data(contentsOf: sandbox.catalog) == originalCatalog)
+    }
+
+    @Test func unsuccessfulRenameKeepsThePreviousTitle() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let existing = store.books
+        let book = try #require(existing.first)
+        let files = FileManager.default
+        let savedCatalog = sandbox.library.appendingPathComponent("saved-library.json")
+        try files.moveItem(at: sandbox.catalog, to: savedCatalog)
+        try files.createDirectory(at: sandbox.catalog, withIntermediateDirectories: false)
+
+        #expect(throws: (any Error).self) { try store.renameBook(for: book.id, to: "New Title") }
+        #expect(store.books == existing)
+        try files.removeItem(at: sandbox.catalog)
+        try files.moveItem(at: savedCatalog, to: sandbox.catalog)
+        #expect(LibraryStore(directory: sandbox.library).books == existing)
+    }
+
     private struct RejectedAudio: Error {}
 
     private struct Sandbox {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         var library: URL { directory.appendingPathComponent("Library") }
         var audio: URL { library.appendingPathComponent("Audio") }
+        var catalog: URL { library.appendingPathComponent("library.json") }
         var source: URL { directory.appendingPathComponent("Sample.m4b") }
 
         init() throws {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+
+        func seedLegacyCatalog() throws {
+            try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+            let json = """
+            [
+              {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "title": "Original",
+                "audioFilePath": "Audio/00000000-0000-4000-8000-000000000001.m4b",
+                "duration": 3600,
+                "position": 125,
+                "lastPlayed": 500
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000002",
+                "title": "Second",
+                "audioFilePath": "Audio/00000000-0000-4000-8000-000000000002.m4b",
+                "position": 0
+              }
+            ]
+            """
+            try Data(json.utf8).write(to: catalog)
         }
 
         func cleanUp() {

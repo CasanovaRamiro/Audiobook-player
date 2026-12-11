@@ -7,6 +7,7 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.layoutDirection) private var layoutDirection
     @GestureState private var scrubPreview: TimeInterval? = nil
+    @State private var renamingBook: Book?
 
     var body: some View {
         NavigationStack {
@@ -48,9 +49,17 @@ struct PlayerView: View {
             .navigationTitle("Player")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if let book = playback.selection.book {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Rename") { renamingBook = book }
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .sheet(item: $renamingBook) { book in
+                BookRenameView(book: book, playback: playback)
             }
         }
     }

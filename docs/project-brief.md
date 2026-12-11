@@ -15,7 +15,10 @@
 - Continue playback when the phone is locked or the app is in the background.
 - Show system playback information and controls on the lock screen, like the user's Spotify example.
 - The user wants a visually polished application and may feature it in a portfolio later.
-- Book renaming and deletion are optional conveniences, not priorities for the first working slice.
+- L1 renames a book’s displayed title without renaming the audio file. Save trims surrounding whitespace and newlines, rejects blank titles, and allows duplicate book titles. Cancel discards the draft. The owner confirmed these rules on 2026-12-10.
+- Deliver L1 in its own draft PR. Owner interaction review remains required before merge.
+- For L1 performance verification, the owner approved a synthetic 100-book catalog and a 250 ms rename budget with uninterrupted playback. Core persistence timing and live playback observations are separate checks.
+- Deletion remains outside L1.
 - The owner does not have paid Apple Developer Program membership.
 - Weekly connection to the Mac to refresh a free development installation is acceptable, provided imported books and listening progress are preserved.
 - Preserve the library and per-book progress across normal in-place development-app refreshes. Verify this on the actual iPhone before treating the installation workflow as reliable.
