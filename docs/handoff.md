@@ -1,6 +1,8 @@
 # Continue this project
 
-Named top-level folders (L3) are implemented on `codex/l3-named-folders`, based on `origin/main` at `95ddc70`. The library can create folders and open their empty views. The catalog loads legacy book arrays and saves books and folders together. See the [L3 verification record](verification.md#l3-named-folders-2026-12-11) for checks and the pending iPhone journey. Deliver L3 in its own draft PR and wait for owner review before merging or moving books into folders in L4. The separate planning checkout contains the library feature plan.
+Book moves (L4) are implemented on `codex/l4-move-books` from `efa89fb`, where the named folders PR #5 merged. Use the folder button on a book row to move the book to a folder or back to the library root. The catalog reads both older formats and writes version 2 on its next successful save. See the [L4 verification record](verification.md#l4-book-moves-2026-12-11) for the checks and pending iPhone journey.
+
+Wait for owner review of the L4 draft PR before merging or starting L5 subfolders. The separate planning checkout contains `docs/library-features-plan.md`.
 
 Single-file MP3 import, display-title renaming, and playback navigation are on main. See the verification records for [MP3 import](verification.md#l2-single-file-mp3-books-2026-12-11), [book renaming](verification.md#l1-book-renaming-2026-12-10-and-2026-12-11), and [playback navigation](verification.md#playback-navigation-2026-12-10).
 

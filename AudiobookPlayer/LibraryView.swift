@@ -1,4 +1,5 @@
 import AudiobookCore
+import Foundation
 import SwiftUI
 
 struct LibraryView: View {
@@ -7,8 +8,7 @@ struct LibraryView: View {
 
     @State private var creatingFolder = false
     @State private var choosingFile = false
-    @State private var showingPlayer = false
-    @State private var renamingBook: Book?
+    @State private var bookAction: BookAction?
 
     var body: some View {
         NavigationStack {
@@ -56,13 +56,24 @@ struct LibraryView: View {
             .sheet(isPresented: $creatingFolder) {
                 NewFolderView(library: library)
             }
-            .sheet(isPresented: $showingPlayer) {
+        }
+        .sheet(item: $bookAction) { action in
+            switch action {
+            case .open:
                 PlayerView(playback: playback)
-            }
-            .sheet(item: $renamingBook) { book in
+            case .rename(let book):
                 BookRenameView(book: book, playback: playback)
+            case .move(let book):
+                MoveBookView(book: book, library: library)
             }
         }
+    }
+
+    private func show(_ action: BookAction) {
+        if case .open(let book) = action {
+            playback.open(book)
+        }
+        bookAction = action
     }
 
     private var isImporting: Bool {
@@ -92,45 +103,150 @@ struct LibraryView: View {
 
                 ForEach(catalog.folders) { folder in
                     NavigationLink {
-                        ContentUnavailableView("Empty folder", systemImage: "folder")
-                            .navigationTitle(folder.name)
+                        FolderView(folder: folder, library: library, show: show)
                     } label: {
                         Label(folder.name, systemImage: "folder")
                     }
                 }
 
-                ForEach(catalog.books) { book in
-                    HStack(spacing: 8) {
-                        Button {
-                            playback.open(book)
-                            showingPlayer = true
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(book.title)
-                                if book.position > 0 {
-                                    Text("Saved at \(audiobookTime(book.position))")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-
-                        Button {
-                            renamingBook = book
-                        } label: {
-                            Image(systemName: "pencil")
-                                .foregroundStyle(.tint)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Rename \(book.title)")
-                    }
-                    .buttonStyle(.plain)
+                ForEach(catalog.books.filter { $0.folderID == nil }) { book in
+                    BookRow(book: book, show: show)
                 }
             }
         }
+    }
+}
+
+private enum BookAction: Identifiable {
+    case open(Book)
+    case rename(Book)
+    case move(Book)
+
+    var id: UUID {
+        switch self {
+        case .open(let book), .rename(let book), .move(let book): book.id
+        }
+    }
+}
+
+private struct FolderView: View {
+    let folder: Folder
+    let library: LibraryStore
+    let show: (BookAction) -> Void
+
+    var body: some View {
+        let books = library.books.filter { $0.folderID == folder.id }
+        Group {
+            if books.isEmpty {
+                ContentUnavailableView("Empty folder", systemImage: "folder")
+            } else {
+                List(books) { book in
+                    BookRow(book: book, show: show)
+                }
+            }
+        }
+        .navigationTitle(folder.name)
+    }
+}
+
+private struct BookRow: View {
+    let book: Book
+    let show: (BookAction) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button {
+                show(.open(book))
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(book.title)
+                    if book.position > 0 {
+                        Text("Saved at \(audiobookTime(book.position))")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+
+            Button {
+                show(.rename(book))
+            } label: {
+                Image(systemName: "pencil")
+                    .foregroundStyle(.tint)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Rename \(book.title)")
+
+            Button {
+                show(.move(book))
+            } label: {
+                Image(systemName: "folder")
+                    .foregroundStyle(.tint)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Move \(book.title)")
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct MoveBookView: View {
+    let book: Book
+    let library: LibraryStore
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var issue: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let issue {
+                    Text(issue)
+                        .foregroundStyle(.red)
+                }
+                destination("Library Root", systemImage: "books.vertical", folderID: nil)
+                if !library.folders.isEmpty {
+                    Section("Folders") {
+                        ForEach(library.folders) { folder in
+                            destination(folder.name, systemImage: "folder", folderID: folder.id)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Move Audiobook")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func destination(_ name: String, systemImage: String, folderID: UUID?) -> some View {
+        let isCurrent = folderID == book.folderID
+        return Button {
+            do {
+                try library.moveBook(for: book.id, to: folderID)
+                dismiss()
+            } catch {
+                issue = error.localizedDescription
+            }
+        } label: {
+            HStack {
+                Label(name, systemImage: systemImage)
+                if isCurrent {
+                    Spacer()
+                    Text("Current")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .disabled(isCurrent)
     }
 }
 

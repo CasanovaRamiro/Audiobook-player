@@ -7,6 +7,7 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
     public internal(set) var duration: TimeInterval?
     public internal(set) var position: TimeInterval = 0
     public internal(set) var lastPlayed: Date?
+    public internal(set) var folderID: UUID?
 }
 
 public enum PlaybackTime {

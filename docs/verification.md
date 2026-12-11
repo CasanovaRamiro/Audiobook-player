@@ -1,5 +1,33 @@
 # Verify Audiobook Player
 
+## L4 book moves, 2026-12-11
+
+The folder button on a book row opens **Move Audiobook**. The picker marks the current location. Tap **Library Root** or a folder to move the book, or **Cancel** to close the picker.
+
+The catalog reads legacy book arrays and version 1 catalogs with existing folders. Their books start at the root. The next successful save writes version 2. L3 builds reject version 2, leaving the catalog and audio on disk.
+
+### Core tests
+
+All 17 Swift Testing tests passed. They cover reopening after each move, preserving book metadata and audio bytes, invalid destinations, missing books, and failed catalog writes. They also cover preserving membership across an in-flight import, a rename, and a progress save. New imports appear at the root.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --disable-sandbox --scratch-path .build/xcode
+```
+
+### Simulator compilation
+
+The unsigned generic iOS Simulator build passed with exit code 0. Xcode reported missing operating system version fields for the generic simulator placeholder.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+### Pending owner checks
+
+1. Install the build over the existing iPhone app. Confirm existing books, folders, and saved positions are available.
+2. Move a paused book from the root into one folder, then into a second folder. After each move, confirm the book appears only at its destination. Open the picker again, tap **Cancel**, and confirm the book stays in the second folder.
+3. Quit and reopen the app. Confirm the book is still in the second folder and resumes at the saved position. Start playback, return to the folder, and move the book to **Library Root**. Confirm audio continues and the book is playable from the root.
+
 ## L3 named folders, 2026-12-11
 
 Create a named folder from the library root. Tap a folder to open its empty view and use Back to return to the library. Folders appear in creation order above the books.

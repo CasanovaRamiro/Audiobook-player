@@ -127,6 +127,19 @@ public final class LibraryStore {
         return library.books[index]
     }
 
+    public func moveBook(for id: UUID, to folderID: UUID?) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        guard let index = library.books.firstIndex(where: { $0.id == id }) else {
+            throw LibraryError.missingBook
+        }
+        if let folderID, !library.folders.contains(where: { $0.id == folderID }) {
+            throw LibraryError.missingFolder
+        }
+        guard library.books[index].folderID != folderID else { return }
+        library.books[index].folderID = folderID
+        try writeCatalog(library)
+    }
+
     public func saveProgress(for id: UUID, position: TimeInterval, duration: TimeInterval) throws {
         guard case .ready(var library) = catalog,
               let index = library.books.firstIndex(where: { $0.id == id }) else {
@@ -223,6 +236,7 @@ public final class LibraryStore {
         case unreadableSource
         case invalidFolderName
         case duplicateFolderName
+        case missingFolder
         case unavailableCatalog
 
         var errorDescription: String? {
@@ -234,6 +248,7 @@ public final class LibraryStore {
             case .unreadableSource: "The selected file could not be read. Try downloading it in Files first."
             case .invalidFolderName: "Enter a folder name."
             case .duplicateFolderName: "A folder with this name already exists."
+            case .missingFolder: "This folder is unavailable in the library."
             case .unavailableCatalog: "The library is unavailable."
             }
         }
