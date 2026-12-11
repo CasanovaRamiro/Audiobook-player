@@ -21,7 +21,9 @@
 - For L1 performance verification, the owner approved a synthetic 100-book catalog and a 250 ms rename budget with uninterrupted playback. Core persistence timing and live playback observations are separate checks.
 - Deletion remains outside L1.
 - L3 adds named folders at the library root inside the app. The owner confirmed that Save trims surrounding whitespace and newlines and rejects blank names and compares folder names without case sensitivity when checking for duplicates.
-- Create a folder, open its empty view, and return to the library using Back. Books stay at the root in L3. Moving books, subfolders, folder editing, and import inside folders are separate features.
+- Create a folder, open it, and return to the library using Back.
+- L4 moves a book from the library root into a folder, between folders, or back to the root. A book appears in one location. Cancel leaves its location alone. A move preserves its audio, ID, and saved progress across reopening.
+- Deliver L4 in its own draft PR for owner review. Subfolders, folder editing, and import inside folders are separate features.
 - The owner does not have paid Apple Developer Program membership.
 - Weekly connection to the Mac to refresh a free development installation is acceptable, provided imported books and listening progress are preserved.
 - Preserve the library and per-book progress across normal in-place development-app refreshes. Verify this on the actual iPhone before treating the installation workflow as reliable.
@@ -36,6 +38,7 @@
 - Cloud sync, accounts, online audiobook catalogs, and purchases are unnecessary for the first version. This awaits confirmation.
 - The player previews the time while dragging and seeks on release. The timeline is available when the audiobook has a known duration.
 - L3 lists folders in creation order, before books.
+- In L4, tapping a destination commits the move. The picker marks the current location and lists the root first, then folders in creation order.
 
 ## Unresolved decisions
 
@@ -57,6 +60,7 @@ These translate the user's description into observable checks. The approved impl
 - Lock the phone during playback and hear uninterrupted audio. Use system play, pause, and skip controls.
 - Leave and reopen the app and resume the same book near its saved position. Exact save frequency and tolerance remain undecided.
 - Reopen after explicit termination and recover saved progress. Continued audio after explicit termination is not promised.
+- Move a book from the root into one folder, then another, then back to the root. Confirm it appears only at its destination, cancel leaves it where it was, and its location and progress survive reopening. Try moving the currently playing book and check that playback continues.
 - After importing a locally available file, enable airplane mode and confirm playback, skips, and saved progress still work.
 - Import a book and save a known listening position. Install a refreshed development build over the existing app with the same app identity and signing team, without uninstalling it. Verify the book and position remain available. Repeat after provisioning expiry when practical; ordinary update success alone does not prove the expiry scenario.
 - Confirm deletion semantics before implementing the optional delete action.
