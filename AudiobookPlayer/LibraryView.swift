@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct LibraryView: View {
     let library: LibraryStore
     let playback: PlaybackController
+    @Binding var appearance: AppAppearance
 
     @State private var creatingFolder = false
     @State private var choosingFile = false
@@ -33,6 +34,18 @@ struct LibraryView: View {
                 FolderView(folderID: folderID, library: library, show: show, renamingFolder: $renamingFolder)
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Picker("Appearance", selection: $appearance) {
+                            ForEach(AppAppearance.allCases, id: \.self) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Label("Appearance", systemImage: "circle.lefthalf.filled")
+                    }
+                }
                 if case .ready = library.catalog {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button {
