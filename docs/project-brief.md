@@ -2,6 +2,8 @@
 
 ## Confirmed requirements
 
+- The owner wants to keep drag reordering and make dropping an item in the intended position easier.
+
 - U1: freely interleave books and folders at the root and in every folder using drag reordering. Persist the order across launches and preserve existing books, folder membership, chapters, and progress.
 - U2 moves books into folders by dragging onto the folder, including empty folders. The folder highlight distinguishes a move from reordering between rows.
 - Tap a book row to open the player. Find **Rename**, **Move to Another Folder**, and **Move to Library Root** in the player's three-dot menu when applicable. Folder rows keep their rename action.
@@ -51,6 +53,8 @@
 - Use pnpm if JavaScript or TypeScript is selected.
 
 ## Assumptions
+
+- On iOS 27, use native SwiftUI reordering so neighboring rows move aside and a placeholder previews the drop position. Save order only when the drag completes. Keep the existing interaction on older supported iOS releases. The owner requested live movement of surrounding items; the resulting drag feel awaits owner interaction acceptance.
 
 - U1: new books/folders and books moved to a destination append to its order. Upgrade retains the previous folders-first display until manually reordered.
 - U2 keeps folders in their current parent. Drag a folder between rows to reorder it alongside its siblings.

@@ -457,3 +457,24 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -proj
 2. In each mode, open the player and the **New Folder** and rename sheets. Confirm each uses the selected appearance.
 3. Quit and reopen the app with **Dark** selected. Confirm **Dark** is still selected and applied.
 4. Select **System** and change the device appearance. Confirm the app follows both light and dark system settings.
+
+## Easier drag placement, 2026-12-12
+
+On iOS 27, library and Favorites use SwiftUI’s native reorderable collections. Neighboring rows move aside and the system placeholder previews the destination. The completed move uses the existing catalog update; no preview movement writes to the catalog. Favorites and ordinary library items have separate reorder containers. Folder rows retain a highlighted center drop target for moving books into them, with vertical spacing available for reordering beside the folder. Older supported iOS releases keep the previous drag interaction.
+
+The native approach follows Apple’s [SwiftUI drag-and-drop code-along](https://developer.apple.com/videos/play/wwdc2026/271/), which describes the moving placeholder and completion-time reorder callback. Cancellation and scrolling behavior still need owner interaction acceptance.
+
+### Simulator compilation
+
+The unsigned generic iOS Simulator build passed with exit code 0. Xcode reported missing operating system version fields for the generic simulator placeholder.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+### Pending owner checks
+
+1. Drag books and folders through the root list and inside a folder. Confirm surrounding rows move aside, the placeholder predicts the final position, and releasing places the item there. Try the first and last positions and a long list that requires scrolling.
+2. Reorder Favorites and try dragging between Favorites and the ordinary library. Confirm cross-list drops preserve order and membership.
+3. Drag a book beside a folder to reorder, then over its center to check the distinct folder highlight and move into it. Confirm folders cannot be nested by dragging and Favorites cannot move books into folders.
+4. Cancel a drag and confirm the original order remains. After a valid drop, reopen and confirm order persists. Check normal book taps, folder navigation, rename controls, larger Dynamic Type, and drag feel on the iPhone. These UI journeys remain unverified by the agent.
