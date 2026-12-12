@@ -8,6 +8,8 @@
 - Moving a book preserves its audio, chapter order, and listening progress, including while the book is playing.
 - U3 shows Favorites above the ordinary book and folder list on the main library screen. Favorites are shortcuts to the same books and listening positions, including books in nested folders.
 - Use **Favorite** and **Unfavorite** in the player's three-dot menu. Favoriting appends to Favorites. Drag Favorites into an independent order that survives relaunch. Unfavoriting removes the shortcut and preserves the book's source placement.
+- U4 makes Play/Pause and the 15-second skips the main player controls. The 1- and 5-minute skips share a compact secondary row. The book title comes first, followed by the current chapter and timeline.
+- U4 retains the existing chapter context, timeline behavior, listening progress, system controls, and applicable actions in the player's three-dot menu.
 - Build a polished mobile audiobook player for the user's own iPhone 16. The sole initial user is the project owner.
 - The connected device is an iPhone 16 Pro running iOS 27.2.1. Xcode 27.2 is installed and builds the app.
 - Use the owner's existing M4B audiobook files. The owner confirmed successful import and playback of a real file on the iPhone.
@@ -52,6 +54,7 @@
 - U1: new books/folders and books moved to a destination append to its order. Upgrade retains the previous folders-first display until manually reordered.
 - U2 keeps folders in their current parent. Drag a folder between rows to reorder it alongside its siblings.
 - U3 also shows a root-level favorite in its ordinary root position so favoriting preserves the main library order.
+- U4 lets the longer skips wrap into two rows when space or text size requires it.
 - Imported books remain available inside the app independently of the original file. This awaits confirmation.
 - Cloud sync, accounts, online audiobook catalogs, and purchases are unnecessary for the first version. This awaits confirmation.
 - The player previews the time while dragging and seeks on release. The timeline is available when the audiobook has a known duration.
@@ -75,6 +78,7 @@ These translate the user's description into observable checks. The approved impl
 - Skip 15 seconds in either direction, clamped to the book's beginning and end.
 - Tap the midpoint of a synthetic ten-hour book and confirm playback moves to about five hours. Drag in either direction and confirm the elapsed time follows the drag, then confirm the seek lands on release.
 - Jump 15 seconds, 1 minute, and 5 minutes in each direction. Confirm the jumps stop at the book's beginning and end. Confirm a paused book stays paused, a playing book keeps playing after a seek within the book, and reopening restores the saved position.
+- Open a single-file book and a grouped book. Check that long book and chapter titles wrap at larger text sizes, elapsed and total time remain visible, and the controls remain reachable. In the grouped book, scrub across chapters and confirm the chapter number and title follow the preview and the resulting position.
 - Lock the phone during playback and hear uninterrupted audio. Use system play, pause, and skip controls.
 - Leave and reopen the app and resume the same book near its saved position. Exact save frequency and tolerance remain undecided.
 - Reopen after explicit termination and recover saved progress. Continued audio after explicit termination is not promised.

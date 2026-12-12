@@ -418,3 +418,23 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -proj
 3. Drag the shortcuts into a different order. Try a cancelled drag and a drag from either list into the other, including a drop onto a folder. Confirm the cancelled and cross-list drops leave both orders and folder membership intact. Check **Move Up** and **Move Down** in Favorites with VoiceOver.
 4. Play and pause from a shortcut, then open the original row and confirm the same listening position. For a grouped book, confirm the chapter order and try lock-screen playback controls on the iPhone.
 5. Quit and reopen the app. Confirm both orders persist. Open the nested shortcut, choose **Unfavorite**, and confirm the shortcut disappears. Find the original book in its folder and check its saved position.
+
+## U4 player layout, 2026-12-11
+
+Play/Pause sits between the 15-second skips. The 1- and 5-minute skips have a compact secondary row that can wrap into two rows. The player groups the current chapter with the timeline and reads listening position and duration from the existing playback controller.
+
+### Simulator compilation
+
+The unsigned generic iOS Simulator build passed with exit code 0. Xcode reported missing operating system version fields for the generic simulator placeholder.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+### Pending owner checks
+
+1. Open a single-file book and a grouped book with long titles. Check title wrapping, chapter number and title, elapsed and total time, and control placement. Increase Dynamic Type and check that all controls remain readable and reachable, including with VoiceOver.
+2. Play and pause. Use both directions of the 15-second, 1-minute, and 5-minute skips while paused and while playing. Check the start and end boundaries.
+3. Tap and drag the timeline across chapters. Check that the chapter and elapsed time follow the preview, then that the final position matches after release. Reopen the book and check the saved position.
+4. Use the three-dot menu to rename, move to another folder, move to the root, and favorite or unfavorite a book. Check the book from both its source row and its shortcut.
+5. On the iPhone, check audible continuity during playback and while locked. Try system Play/Pause and both 15-second skips.
