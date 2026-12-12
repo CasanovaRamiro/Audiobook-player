@@ -29,14 +29,7 @@ struct PlayerView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     if let book {
-                        Image(systemName: "book.closed")
-                            .font(.system(size: 56))
-                            .foregroundStyle(.tint)
-                            .accessibilityHidden(true)
-                        Text(book.title)
-                            .font(.title2.bold())
-                            .multilineTextAlignment(.center)
-                            .accessibilityAddTraits(.isHeader)
+                        bookHeading(book.title)
                     }
 
                     switch playback.selection {
@@ -45,20 +38,24 @@ struct PlayerView: View {
                     case .loading:
                         ProgressView("Opening audiobook…")
                     case .ready(let book):
-                        if let chapters = book.chapters,
-                           let chapter = book.chapter(at: scrubPreview ?? playback.position) {
-                            VStack(spacing: 4) {
-                                Text("Chapter \(chapter.index + 1) of \(chapters.count)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                Text(chapters[chapter.index].title)
-                                    .multilineTextAlignment(.center)
+                        VStack(alignment: .leading, spacing: 12) {
+                            if let chapters = book.chapters,
+                               let chapter = book.chapter(at: scrubPreview ?? playback.position) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Chapter \(chapter.index + 1) of \(chapters.count)")
+                                        .font(.subheadline.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                    Text(chapters[chapter.index].title)
+                                        .font(.headline)
+                                }
+                                .accessibilityElement(children: .combine)
                             }
-                            .accessibilityElement(children: .combine)
+                            progress
                         }
-                        progress
-                        controls
-                        longerSkips
+                        VStack(spacing: 12) {
+                            primaryControls
+                            longerSkips
+                        }
                         if let issue = playback.issue {
                             Text(issue)
                                 .foregroundStyle(.red)
@@ -119,6 +116,21 @@ struct PlayerView: View {
         }
     }
 
+    private func bookHeading(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: "book.closed")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(.tint)
+                .frame(width: 48, height: 48)
+                .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func moveToRoot(_ book: Book) {
         do {
             try library.moveBook(for: book.id, to: nil)
@@ -163,11 +175,11 @@ struct PlayerView: View {
             ZStack(alignment: .leading) {
                 Capsule()
                     .fill(.quaternary)
-                    .frame(height: 4)
+                    .frame(height: 6)
                     .padding(.horizontal, thumbSize / 2)
                 Capsule()
                     .fill(.tint)
-                    .frame(width: offset, height: 4)
+                    .frame(width: offset, height: 6)
                     .padding(.leading, thumbSize / 2)
                 Circle()
                     .fill(.tint)
@@ -221,53 +233,67 @@ struct PlayerView: View {
         return PlaybackTime.clamp(progress * duration, duration: duration)
     }
 
-    private var controls: some View {
-        HStack(spacing: 24) {
-            Button {
-                playback.skip(by: -PlaybackTime.skipInterval)
-            } label: {
-                Image(systemName: "gobackward.15")
-                    .font(.title2)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Back 15 seconds")
+    private var primaryControls: some View {
+        HStack(spacing: 16) {
+            shortSkip("gobackward.15", by: -PlaybackTime.skipInterval,
+                      accessibilityLabel: "Back 15 seconds")
 
             Button {
                 playback.togglePlayback()
             } label: {
                 Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.title2)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .font(.largeTitle.weight(.semibold))
+                    .frame(minWidth: 68, minHeight: 68)
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.circle)
             .accessibilityLabel(playback.isPlaying ? "Pause" : "Play")
 
-            Button {
-                playback.skip(by: PlaybackTime.skipInterval)
-            } label: {
-                Image(systemName: "goforward.15")
-                    .font(.title2)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Forward 15 seconds")
+            shortSkip("goforward.15", by: PlaybackTime.skipInterval,
+                      accessibilityLabel: "Forward 15 seconds")
         }
     }
 
+    private func shortSkip(_ symbol: String, by offset: TimeInterval,
+                           accessibilityLabel: LocalizedStringKey) -> some View {
+        Button {
+            playback.skip(by: offset)
+        } label: {
+            Image(systemName: symbol)
+                .font(.title.weight(.semibold))
+                .foregroundStyle(.tint)
+                .frame(minWidth: 56, minHeight: 56)
+                .background(.tint.opacity(0.12), in: Circle())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+    }
+
     private var longerSkips: some View {
-        Grid(horizontalSpacing: 16, verticalSpacing: 8) {
-            GridRow {
-                skipButton("−1 min", by: -60, accessibilityLabel: "Back 1 minute")
-                skipButton("+1 min", by: 60, accessibilityLabel: "Forward 1 minute")
+        let backFive = skipButton("−5 min", by: -300, accessibilityLabel: "Back 5 minutes")
+        let backOne = skipButton("−1 min", by: -60, accessibilityLabel: "Back 1 minute")
+        let forwardOne = skipButton("+1 min", by: 60, accessibilityLabel: "Forward 1 minute")
+        let forwardFive = skipButton("+5 min", by: 300, accessibilityLabel: "Forward 5 minutes")
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                backFive
+                backOne
+                forwardOne
+                forwardFive
             }
-            GridRow {
-                skipButton("−5 min", by: -300, accessibilityLabel: "Back 5 minutes")
-                skipButton("+5 min", by: 300, accessibilityLabel: "Forward 5 minutes")
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                GridRow {
+                    backOne
+                    forwardOne
+                }
+                GridRow {
+                    backFive
+                    forwardFive
+                }
             }
         }
-        .buttonStyle(.bordered)
     }
 
     private func skipButton(_ title: LocalizedStringKey, by offset: TimeInterval,
@@ -276,8 +302,14 @@ struct PlayerView: View {
             playback.skip(by: offset)
         } label: {
             Text(title)
+                .font(.subheadline.weight(.medium).monospacedDigit())
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 10)
                 .frame(minWidth: 44, minHeight: 44)
+                .background(.quaternary, in: Capsule())
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
     }
 }

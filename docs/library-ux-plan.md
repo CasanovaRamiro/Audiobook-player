@@ -1,10 +1,10 @@
 # Library and player UX plan
 
-U1 and U2 are on main. U3 is implemented for owner review. U4 still needs a player layout choice. Keep one draft PR per feature and preserve single-file and grouped audiobook behavior.
+U1 through U3 are on main. U4 is implemented on `codex/u4-player-layout`. Keep one draft PR per feature and preserve single-file and grouped audiobook behavior.
 
 ## Baseline and delivery
 
-U2 started from the U1 merge, `4fe70de`. U3 started from the U2 merge, `17da06e`. Start each implementation in its own `codex/` branch from accepted main, using the project worktree workflow.
+U2 started from the U1 merge, `4fe70de`. U3 started from the U2 merge, `17da06e`. U4 started from the U3 merge, `1b666f0`. Start each implementation in its own `codex/` branch from accepted main, using the project worktree workflow.
 
 | Order | ID | One PR delivers | Dependency |
 | --- | --- | --- | --- |
@@ -24,12 +24,7 @@ Confirmed:
 - For U2, drop a book onto a folder to move it there. Find book actions in the player's three-dot menu, including **Move to Library Root** for books in folders.
 - Favorites appear first on the main library screen. Each shortcut opens the same book and listening position as its source row, including in nested folders.
 - Use **Favorite** or **Unfavorite** in the player's three-dot menu. Favoriting appends the shortcut. Drag Favorites into an independent saved order. Unfavoriting removes the shortcut and preserves the source row and its position.
-- The player needs a better layout for the one-minute and five-minute jumps.
-
-Pending:
-
-- Resolved for U1: books and folders can be freely interleaved at every location.
-- Which player control layout to use. Recommend prominent play/pause and fifteen-second skips, with longer skips visually secondary.
+- The player gives Play/Pause and the 15-second skips prominence. The 1- and 5-minute skips share a compact secondary row.
 
 Assumptions and proposed defaults:
 
@@ -37,6 +32,7 @@ Assumptions and proposed defaults:
 - Moving to a folder appends the book there; dropping between rows changes order without changing membership.
 - A root-level favorite also appears in its ordinary root position.
 - A cancelled drag changes nothing. Reject external or stale drag payloads. Persist changes only after a valid completed drop.
+- The secondary skip row can wrap for larger text.
 
 ## Verification policy
 
@@ -75,12 +71,11 @@ Leave UI journeys, drag feel, audio continuity, and phone acceptance to the owne
 - [ ] Owner journey, unverified by default. Favorite a nested and a root book, reorder their shortcuts, and relaunch. Confirm shared progress and preserved source placement after unfavoriting. [U3 verification](verification.md#u3-favorites-2026-12-11)
 - [ ] Finish with a draft PR for U3, including manual acceptance still pending.
 
-## U4: Player layout
+## U4 player layout
 
-- [ ] Settle the player control arrangement before changing the UI.
-- [ ] Files: `AudiobookPlayer/PlayerView.swift`, related presentation files if needed, and verification notes. Keep playback semantics and system skips intact unless explicitly approved otherwise.
-- [ ] Improve title/chapter hierarchy, timeline spacing, and playback control prominence. Arrange longer skips according to the chosen design.
-- [ ] Keep chapter context, loading and error states, readable elapsed and total times, and accessible labels and touch targets. Retain one-minute and five-minute jumps in the chosen arrangement.
-- [ ] Run one simulator build for presentation-only work. Run existing core tests only if implementation also changes core logic.
-- [ ] Owner journey, unverified by default: open single-file and grouped books, inspect long titles and larger text, scrub, and use every jump while paused and playing.
+- [x] Confirm prominent Play/Pause and 15-second skips with a compact secondary row for the longer jumps.
+- [x] Update `AudiobookPlayer/PlayerView.swift` to group chapter context with the timeline and give the book title a larger heading.
+- [x] Retain existing skips, scrubbing, loading and error states, elapsed and total time, and the three-dot menu. Keep accessible labels and touch targets.
+- [x] Run one simulator build for the presentation changes. [U4 verification](verification.md#u4-player-layout-2026-12-11)
+- [ ] Owner journey, unverified by default. Open single-file and grouped books, inspect long titles and larger text, scrub, and use every jump while paused and playing. [U4 verification](verification.md#u4-player-layout-2026-12-11)
 - [ ] Finish with a draft PR for U4, including manual acceptance still pending.

@@ -1,6 +1,8 @@
 # Continue this project
 
-U3 is implemented on `codex/u3-favorites` from merged U2. Use **Favorite** and **Unfavorite** in the player's three-dot menu. Favorites appears above the ordinary root list and keeps its own drag order. Each shortcut opens the same book and listening position as its source row. The 27 core tests and unsigned simulator compilation passed. The owner checks are pending. [U3 verification](verification.md#u3-favorites-2026-12-11)
+U4 is implemented on `codex/u4-player-layout` from merged U3. The player shows a larger title, chapter context above the timeline, and a main row with Play/Pause and both 15-second skips. Use the secondary row for the 1- and 5-minute skips and the three-dot menu for book actions. The unsigned simulator compilation passed. The owner checks are pending. [U4 verification](verification.md#u4-player-layout-2026-12-11)
+
+U3 is on main. Use **Favorite** and **Unfavorite** in the player's three-dot menu. Favorites appears above the ordinary root list and keeps its own drag order. Each shortcut opens the same book and listening position as its source row. The 27 core tests and unsigned simulator compilation passed. The owner checks are pending. [U3 verification](verification.md#u3-favorites-2026-12-11)
 
 U2 is on main. Long-press a book and drop it onto a highlighted folder to move it there. Drop at an insertion line to reorder books or folders in their current location. VoiceOver offers **Move Up** and **Move Down** for reordering. Tap a book to open the player, then use its three-dot menu to rename the book or move it to another folder or the root. The unsigned simulator compilation passed. See [U2 verification](verification.md#u2-folder-drops-and-player-actions-2026-12-11) and [the UX plan](library-ux-plan.md) for the remaining owner checks.
 
