@@ -1,10 +1,10 @@
 # Library and player UX plan
 
-Status: U1 implemented with freely mixed ordering. U2–U4 remain pending product choices. Continue the owner's one-feature-per-PR workflow after L1 through L7. Preserve current M4B, individual MP3, grouped MP3, folder, and rename behavior.
+U1 is on main. U2 is implemented for owner review. U3 and U4 still need product choices. Keep one draft PR per feature and preserve single-file and grouped audiobook behavior.
 
 ## Baseline and delivery
 
-The owner reports all prior features complete. Local `origin/main` points to the L7 merge, `054cd44`. The original planning checkout remains on `codex/feature-2-playback-navigation` with existing documentation changes. U1 uses its own `codex/u1-library-order` worktree and draft PR. Start each implementation in its own `codex/` branch from current accepted main, using the project worktree workflow.
+U2 starts from the U1 merge, `4fe70de`. Start each implementation in its own `codex/` branch from accepted main, using the project worktree workflow.
 
 | Order | ID | One PR delivers | Dependency |
 | --- | --- | --- | --- |
@@ -21,6 +21,7 @@ Confirmed:
 
 - Drag and drop should replace the menu-heavy organization journey.
 - Books and folders can change display position, and their chosen order survives relaunch.
+- For U2, drop a book onto a folder to move it there. Find book actions in the player's three-dot menu, including **Move to Library Root** for books in folders.
 - Favorites appear at the top of the main library.
 - The player needs a better layout for the one-minute and five-minute jumps.
 
@@ -29,8 +30,6 @@ Pending:
 - Resolved for U1: books and folders can be freely interleaved at every location.
 - Whether a favorite stays in its folder and also appears as a shortcut. Recommend a shortcut to the same book and progress.
 - Which player control layout to use. Recommend prominent play/pause and fifteen-second skips, with longer skips visually secondary.
-- Whether the folder-exit action goes to the root or the immediate parent. Recommend an explicit "Move to Library Root" action initially.
-- Whether dragging folders into other folders belongs in U2. Reordering sibling folders is already included in U1.
 
 Proposed defaults, not confirmed requirements:
 
@@ -38,12 +37,12 @@ Proposed defaults, not confirmed requirements:
 - Moving to a folder appends the book there; dropping between rows changes order without changing membership.
 - Favorites can be ordered independently of their source location. Favoriting appends to Favorites. Unfavoriting preserves the source location and its order.
 - Keep a root-level favorite in the main list as well as Favorites, so favoriting does not change its placement. Decide whether the owner prefers hiding this duplicate presentation.
-- Consolidate rename, favorite, and folder-exit commands in a three-dot menu. Keep an accessible move alternative for users who cannot drag.
+- Add favorite and unfavorite to the player's three-dot menu in U3 if the owner approves that location.
 - A cancelled drag changes nothing. Reject external or stale drag payloads. Persist changes only after a valid completed drop.
 
 ## Verification policy
 
-Current `AGENTS.md` overrides older plans and generic Pstack checklists. For U1 through U3, run existing core tests once and one simulator compilation because both core and app change. For U4, run one simulator compilation if only app presentation changes. Expand only for a new change or an observed failure. Do not add routine device builds, benchmarks, profiling, screenshots, computer use, or review agents.
+Follow the minimal verification policy in `AGENTS.md`. For U2, one simulator compilation covers the app source changes.
 
 Leave UI journeys, drag feel, audio continuity, and phone acceptance to the owner. List them as unverified in each draft PR. They do not block draft PR creation. Preserve IDs, audio paths, chapter order, saved progress, and app identity through catalog changes. A library presentation order must never reorder MP3 chapters.
 
@@ -60,13 +59,11 @@ Leave UI journeys, drag feel, audio continuity, and phone acceptance to the owne
 
 ## U2: Drag into folders and simplify row actions
 
-- [ ] Dependency: U1 accepted. Settle folder-exit destination and whether folder reparenting is included.
-- [ ] Files: `AudiobookPlayer/LibraryView.swift`, core store/catalog as required for folder reparenting, and verification notes.
-- [ ] Drop a book onto a folder to move it there. Provide a visible destination highlight distinct from a reorder insertion marker. Support empty folders.
-- [ ] Replace the separate row rename and move buttons with three-dot actions. Preserve renaming and provide the agreed explicit action for taking a book out of a folder.
-- [ ] If folder reparenting is approved, preserve the folder subtree and its internal order. Reject moving a folder into itself or any descendant.
-- [ ] A cancelled or invalid drop leaves membership and order unchanged. Moving affects catalog metadata, not audio files or progress.
-- [ ] Run existing core tests once if core changes, plus one simulator build. Do not run core tests solely for app presentation changes.
+- [x] Start from merged U1. Keep folders within their current parent.
+- [x] Highlight the folder body when a book can move there, including empty folders. Use an insertion line when reordering.
+- [x] Put book rename and move actions in the player menu. Keep folder rename on the folder row.
+- [x] Save only after a valid drop. Use the existing store operations for membership and mixed order.
+- [x] Run one simulator compilation. See [U2 verification](verification.md#u2-folder-drops-and-player-actions-2026-12-11).
 - [ ] Owner journey, unverified by default: drag into an empty folder and a populated folder; reorder beside a folder without accidentally entering it; use three dots to move back out; relaunch.
 - [ ] Finish with a draft PR for U2, including manual acceptance still pending.
 

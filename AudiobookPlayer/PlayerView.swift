@@ -3,17 +3,32 @@ import Foundation
 import SwiftUI
 
 struct PlayerView: View {
+    let library: LibraryStore
     let playback: PlaybackController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.layoutDirection) private var layoutDirection
     @GestureState private var scrubPreview: TimeInterval? = nil
-    @State private var renamingBook: Book?
+    @State private var bookSheet: BookSheet?
+    @State private var moveIssue: String?
+
+    private enum BookSheet: Identifiable {
+        case rename
+        case move
+
+        var id: Self { self }
+    }
+
+    private var currentBook: Book? {
+        guard let id = playback.selection.book?.id else { return nil }
+        return library.books.first { $0.id == id }
+    }
 
     var body: some View {
+        let book = currentBook
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
-                    if let book = playback.selection.book {
+                    if let book {
                         Image(systemName: "book.closed")
                             .font(.system(size: 56))
                             .foregroundStyle(.tint)
@@ -60,18 +75,51 @@ struct PlayerView: View {
             .navigationTitle("Player")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let book = playback.selection.book {
+                if let book {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Rename") { renamingBook = book }
+                        Menu {
+                            Button("Rename") { bookSheet = .rename }
+                            if library.folders.contains(where: { $0.id != book.folderID }) {
+                                Button("Move to Another Folder") { bookSheet = .move }
+                            }
+                            if book.folderID != nil {
+                                Button("Move to Library Root") { moveToRoot(book) }
+                            }
+                        } label: {
+                            Label("Audiobook actions", systemImage: "ellipsis")
+                        }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
-            .sheet(item: $renamingBook) { book in
-                BookRenameView(book: book, playback: playback)
+            .sheet(item: $bookSheet) { sheet in
+                if let book = currentBook {
+                    switch sheet {
+                    case .rename:
+                        BookRenameView(book: book, playback: playback)
+                    case .move:
+                        MoveBookView(bookID: book.id, library: library)
+                    }
+                }
             }
+            .alert("Could not move audiobook", isPresented: Binding(
+                get: { moveIssue != nil },
+                set: { if !$0 { moveIssue = nil } }
+            )) {
+                Button("OK", role: .cancel) { moveIssue = nil }
+            } message: {
+                Text(moveIssue ?? "")
+            }
+        }
+    }
+
+    private func moveToRoot(_ book: Book) {
+        do {
+            try library.moveBook(for: book.id, to: nil)
+        } catch {
+            moveIssue = error.localizedDescription
         }
     }
 
