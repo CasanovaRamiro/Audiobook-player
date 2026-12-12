@@ -1,10 +1,10 @@
 # Library and player UX plan
 
-U1 is on main. U2 is implemented for owner review. U3 and U4 still need product choices. Keep one draft PR per feature and preserve single-file and grouped audiobook behavior.
+U1 and U2 are on main. U3 is implemented for owner review. U4 still needs a player layout choice. Keep one draft PR per feature and preserve single-file and grouped audiobook behavior.
 
 ## Baseline and delivery
 
-U2 starts from the U1 merge, `4fe70de`. Start each implementation in its own `codex/` branch from accepted main, using the project worktree workflow.
+U2 started from the U1 merge, `4fe70de`. U3 started from the U2 merge, `17da06e`. Start each implementation in its own `codex/` branch from accepted main, using the project worktree workflow.
 
 | Order | ID | One PR delivers | Dependency |
 | --- | --- | --- | --- |
@@ -22,22 +22,20 @@ Confirmed:
 - Drag and drop should replace the menu-heavy organization journey.
 - Books and folders can change display position, and their chosen order survives relaunch.
 - For U2, drop a book onto a folder to move it there. Find book actions in the player's three-dot menu, including **Move to Library Root** for books in folders.
-- Favorites appear at the top of the main library.
+- Favorites appear first on the main library screen. Each shortcut opens the same book and listening position as its source row, including in nested folders.
+- Use **Favorite** or **Unfavorite** in the player's three-dot menu. Favoriting appends the shortcut. Drag Favorites into an independent saved order. Unfavoriting removes the shortcut and preserves the source row and its position.
 - The player needs a better layout for the one-minute and five-minute jumps.
 
 Pending:
 
 - Resolved for U1: books and folders can be freely interleaved at every location.
-- Whether a favorite stays in its folder and also appears as a shortcut. Recommend a shortcut to the same book and progress.
 - Which player control layout to use. Recommend prominent play/pause and fifteen-second skips, with longer skips visually secondary.
 
-Proposed defaults, not confirmed requirements:
+Assumptions and proposed defaults:
 
 - New books and folders append to their destination's saved order.
 - Moving to a folder appends the book there; dropping between rows changes order without changing membership.
-- Favorites can be ordered independently of their source location. Favoriting appends to Favorites. Unfavoriting preserves the source location and its order.
-- Keep a root-level favorite in the main list as well as Favorites, so favoriting does not change its placement. Decide whether the owner prefers hiding this duplicate presentation.
-- Add favorite and unfavorite to the player's three-dot menu in U3 if the owner approves that location.
+- A root-level favorite also appears in its ordinary root position.
 - A cancelled drag changes nothing. Reject external or stale drag payloads. Persist changes only after a valid completed drop.
 
 ## Verification policy
@@ -67,15 +65,14 @@ Leave UI journeys, drag feel, audio continuity, and phone acceptance to the owne
 - [ ] Owner journey, unverified by default: drag into an empty folder and a populated folder; reorder beside a folder without accidentally entering it; use three dots to move back out; relaunch.
 - [ ] Finish with a draft PR for U2, including manual acceptance still pending.
 
-## U3: Favorites at the top
+## U3 Favorites at the top
 
-- [ ] Dependency: U1 and U2 integrated. Settle shortcut behavior, root duplicates, and Favorites ordering.
-- [ ] Files: core book/catalog/store, `AudiobookPlayer/LibraryView.swift`, player presentation only if favoriting is exposed there, and verification notes.
-- [ ] Persist favorite status and show Favorites before the ordinary root contents. Show favorite books from nested folders in the main Favorites section.
-- [ ] Add favorite and unfavorite actions through three dots. Open the same book ID and listening position from Favorites and its source folder.
-- [ ] Apply the agreed duplicate-display and ordering rules. Favorites presentation must not silently move audio or reset folder membership.
-- [ ] Run existing core tests once and one simulator build.
-- [ ] Owner journey, unverified by default: favorite a nested book, open it at the top of the main library, confirm shared progress, relaunch, unfavorite, and confirm source placement remains intact.
+- [x] Start from merged U1 and U2.
+- [x] Save favorite book IDs in their own order in the catalog. Show Favorites above the ordinary root contents, including shortcuts to books in nested folders.
+- [x] Add **Favorite** and **Unfavorite** to the player's three-dot menu. Open the same book and listening position from the shortcut and the source row.
+- [x] Reorder Favorites independently by dragging between shortcuts or using VoiceOver's **Move Up** and **Move Down** actions. Keep a root favorite in its ordinary root position.
+- [x] Run the core tests and one simulator build. [U3 verification](verification.md#u3-favorites-2026-12-11)
+- [ ] Owner journey, unverified by default. Favorite a nested and a root book, reorder their shortcuts, and relaunch. Confirm shared progress and preserved source placement after unfavoriting. [U3 verification](verification.md#u3-favorites-2026-12-11)
 - [ ] Finish with a draft PR for U3, including manual acceptance still pending.
 
 ## U4: Player layout

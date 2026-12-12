@@ -9,7 +9,7 @@ struct PlayerView: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @GestureState private var scrubPreview: TimeInterval? = nil
     @State private var bookSheet: BookSheet?
-    @State private var moveIssue: String?
+    @State private var bookIssue: String?
 
     private enum BookSheet: Identifiable {
         case rename
@@ -78,6 +78,10 @@ struct PlayerView: View {
                 if let book {
                     ToolbarItem(placement: .topBarLeading) {
                         Menu {
+                            let isFavorite = library.isFavorite(book.id)
+                            Button(isFavorite ? "Unfavorite" : "Favorite") {
+                                setFavorite(!isFavorite, for: book.id)
+                            }
                             Button("Rename") { bookSheet = .rename }
                             if library.folders.contains(where: { $0.id != book.folderID }) {
                                 Button("Move to Another Folder") { bookSheet = .move }
@@ -104,13 +108,13 @@ struct PlayerView: View {
                     }
                 }
             }
-            .alert("Could not move audiobook", isPresented: Binding(
-                get: { moveIssue != nil },
-                set: { if !$0 { moveIssue = nil } }
+            .alert("Could not update audiobook", isPresented: Binding(
+                get: { bookIssue != nil },
+                set: { if !$0 { bookIssue = nil } }
             )) {
-                Button("OK", role: .cancel) { moveIssue = nil }
+                Button("OK", role: .cancel) { bookIssue = nil }
             } message: {
-                Text(moveIssue ?? "")
+                Text(bookIssue ?? "")
             }
         }
     }
@@ -119,7 +123,15 @@ struct PlayerView: View {
         do {
             try library.moveBook(for: book.id, to: nil)
         } catch {
-            moveIssue = error.localizedDescription
+            bookIssue = error.localizedDescription
+        }
+    }
+
+    private func setFavorite(_ isFavorite: Bool, for id: UUID) {
+        do {
+            try library.setFavorite(for: id, isFavorite: isFavorite)
+        } catch {
+            bookIssue = error.localizedDescription
         }
     }
 

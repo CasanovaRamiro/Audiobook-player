@@ -388,3 +388,33 @@ Owner acceptance remains unverified:
 2. Reorder books and folders before and after neighboring folders, including first and last positions. Check the line and folder highlight. Try a folder-to-folder drop, an external drop, and a cancelled drag. Check that those attempts save no changes.
 3. Tap a book to open the player. Rename it from the three-dot menu. Move it to another folder, then move it to the root while the player stays open. Confirm the menu updates after each move. Cancel a move from the picker, then rename a folder with its pencil.
 4. Relaunch and check membership and mixed order. Reopen a moved grouped MP3 book and check chapter order and saved progress. On the iPhone, check audible continuity during a move and confirm lock-screen playback and controls.
+
+## U3 Favorites, 2026-12-11
+
+Tap a book and choose **Favorite** from the player's three-dot menu. The shortcut appears at the end of Favorites, above the ordinary library list. Drag a shortcut between other shortcuts to reorder it. VoiceOver offers **Move Up** and **Move Down** within Favorites. To remove the shortcut, open the book and choose **Unfavorite**.
+
+Catalog version 6 saves Favorites as an ordered list of book IDs. It reads legacy book arrays and catalog versions 1 through 5 with empty Favorites, preserving the manual order from version 5. The next successful catalog save writes version 6. Older builds leave version 6 catalogs and their audio on disk.
+
+### Core tests
+
+All 27 Swift Testing tests passed with exit code 0. Coverage includes version 5 migration, independent Favorites order across reopen, shared book metadata and progress, invalid references, and failed catalog writes. The tests use sample audio bytes.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --disable-sandbox --scratch-path .build/xcode
+```
+
+### Simulator compilation
+
+The unsigned generic iOS Simulator build passed with exit code 0. Xcode reported missing operating system version fields for the generic simulator placeholder.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+### Pending owner checks
+
+1. Update in place on the iPhone. Confirm existing books, folder membership, mixed order, chapters, and progress before favoriting anything.
+2. Favorite a book in a nested folder and a book at the root from the player. At the root, confirm both shortcuts appear above the ordinary list in the order you added them. Confirm the root book also appears at its original position.
+3. Drag the shortcuts into a different order. Try a cancelled drag and a drag from either list into the other, including a drop onto a folder. Confirm the cancelled and cross-list drops leave both orders and folder membership intact. Check **Move Up** and **Move Down** in Favorites with VoiceOver.
+4. Play and pause from a shortcut, then open the original row and confirm the same listening position. For a grouped book, confirm the chapter order and try lock-screen playback controls on the iPhone.
+5. Quit and reopen the app. Confirm both orders persist. Open the nested shortcut, choose **Unfavorite**, and confirm the shortcut disappears. Find the original book in its folder and check its saved position.

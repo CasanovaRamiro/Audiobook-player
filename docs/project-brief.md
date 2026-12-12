@@ -6,6 +6,8 @@
 - U2 moves books into folders by dragging onto the folder, including empty folders. The folder highlight distinguishes a move from reordering between rows.
 - Tap a book row to open the player. Find **Rename**, **Move to Another Folder**, and **Move to Library Root** in the player's three-dot menu when applicable. Folder rows keep their rename action.
 - Moving a book preserves its audio, chapter order, and listening progress, including while the book is playing.
+- U3 shows Favorites above the ordinary book and folder list on the main library screen. Favorites are shortcuts to the same books and listening positions, including books in nested folders.
+- Use **Favorite** and **Unfavorite** in the player's three-dot menu. Favoriting appends to Favorites. Drag Favorites into an independent order that survives relaunch. Unfavoriting removes the shortcut and preserves the book's source placement.
 - Build a polished mobile audiobook player for the user's own iPhone 16. The sole initial user is the project owner.
 - The connected device is an iPhone 16 Pro running iOS 27.2.1. Xcode 27.2 is installed and builds the app.
 - Use the owner's existing M4B audiobook files. The owner confirmed successful import and playback of a real file on the iPhone.
@@ -49,6 +51,7 @@
 
 - U1: new books/folders and books moved to a destination append to its order. Upgrade retains the previous folders-first display until manually reordered.
 - U2 keeps folders in their current parent. Drag a folder between rows to reorder it alongside its siblings.
+- U3 also shows a root-level favorite in its ordinary root position so favoriting preserves the main library order.
 - Imported books remain available inside the app independently of the original file. This awaits confirmation.
 - Cloud sync, accounts, online audiobook catalogs, and purchases are unnecessary for the first version. This awaits confirmation.
 - The player previews the time while dragging and seeks on release. The timeline is available when the audiobook has a known duration.
@@ -77,6 +80,7 @@ These translate the user's description into observable checks. The approved impl
 - Reopen after explicit termination and recover saved progress. Continued audio after explicit termination is not promised.
 - Move a book from the root into one folder, then another, then back to the root. Confirm it appears only at its destination, cancel leaves it where it was, and its location and progress survive reopening. Try moving the currently playing book and check that playback continues.
 - Drag a book into an empty folder, then drag another beside a populated folder. Check the folder highlight and insertion line, and cancel a drag to check that it saves no change. Use the player's three-dot menu to move a book to another folder and then to the root without closing the player.
+- Favorite a nested book and a root book from the player. Reorder their shortcuts, relaunch, and check that Favorites and the ordinary library each retain their order. Open a shortcut and the original row to check shared progress. Unfavorite the book and confirm it is still at its source.
 - Create `Fiction/Author/Series`. Move a book with a saved position into `Series`, return to the root, and quit and reopen the app. Browse to the book and confirm it resumes at the saved position. Move it back to the library root.
 - Rename a root folder and a subfolder, then open each and check its title. Use Back and confirm the new names appear in their parent lists. Quit and reopen the app, then find each folder's contents and resume a book at its saved position.
 - Select three MP3s as chapters. Check the initial filename order, drag to change the order, enter a title, and import. Confirm one book appears. Listen across chapter boundaries, seek across chapters, and quit and reopen the app after pausing in the middle chapter. Confirm playback resumes there.

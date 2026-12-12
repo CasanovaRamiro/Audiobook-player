@@ -73,6 +73,7 @@ struct LibraryStoreTests {
 
     @Test(arguments: [
         "not a catalog",
+        #"{"version":6,"books":[],"folders":[],"order":[],"favoriteBookIDs":["00000000-0000-4000-8000-000000000001"]}"#,
         #"{"version":5,"books":[],"folders":[]}"#,
         #"{"version":1,"books":[]}"#,
         """
@@ -432,7 +433,7 @@ struct LibraryStoreTests {
         }
         let savedCatalog = try Data(contentsOf: sandbox.catalog)
         let json = try #require(JSONSerialization.jsonObject(with: savedCatalog) as? [String: Any])
-        #expect(json["version"] as? Int == 5)
+        #expect(json["version"] as? Int == 6)
     }
 
     @Test func versionTwoCatalogRetainsMembershipAndProgressThroughNestedMoves() throws {
@@ -762,6 +763,122 @@ struct LibraryStoreTests {
             return
         }
         #expect(restored.items(in: nil) == expected)
+    }
+
+    @Test func favoritesPreserveVersionFiveOrderAndUseTheCurrentBook() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let booksData = try Data(contentsOf: sandbox.catalog)
+        var books = try #require(JSONSerialization.jsonObject(with: booksData) as? [[String: Any]])
+        let nestedID = try #require((books[0]["id"] as? String).flatMap(UUID.init(uuidString:)))
+        let rootID = try #require((books[1]["id"] as? String).flatMap(UUID.init(uuidString:)))
+        let parentID = UUID()
+        let childID = UUID()
+        books[0]["folderID"] = childID.uuidString
+        let rootOrder: [LibraryItemID] = [.book(rootID), .folder(parentID)]
+        let order = rootOrder + [.book(nestedID), .folder(childID)]
+        let versionFive = try JSONSerialization.data(withJSONObject: [
+            "version": 5,
+            "books": books,
+            "folders": [
+                ["id": parentID.uuidString, "name": "Parent"],
+                ["id": childID.uuidString, "name": "Child", "parentID": parentID.uuidString]
+            ],
+            "order": try JSONSerialization.jsonObject(with: JSONEncoder().encode(order))
+        ])
+        try versionFive.write(to: sandbox.catalog)
+
+        let store = LibraryStore(directory: sandbox.library)
+        guard case .ready(let initial) = store.catalog else {
+            Issue.record("Expected version five to reopen")
+            return
+        }
+        #expect(initial.favoriteBooks.isEmpty)
+        #expect(initial.items(in: nil) == rootOrder)
+        #expect(try Data(contentsOf: sandbox.catalog) == versionFive)
+        let nested = try #require(store.books.first)
+        let audio = Data("nested audiobook".utf8)
+        try audio.write(to: store.audioURL(for: nested))
+
+        try store.setFavorite(for: nestedID, isFavorite: true)
+        try store.setFavorite(for: rootID, isFavorite: true)
+        try store.setFavorite(for: nestedID, isFavorite: true)
+        guard case .ready(let appended) = store.catalog else {
+            Issue.record("Expected both favorites to be available")
+            return
+        }
+        #expect(appended.favoriteBooks.map(\.id) == [nestedID, rootID])
+        try store.reorderFavorites([rootID, nestedID])
+        #expect(store.books == initial.books)
+        _ = try store.renameBook(for: nestedID, to: "Renamed")
+        try store.saveProgress(for: nestedID, position: 300, duration: 3600)
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        guard case .ready(let saved) = reopened.catalog else {
+            Issue.record("Expected favorites to reopen")
+            return
+        }
+        #expect(reopened.isFavorite(nestedID))
+        #expect(saved.favoriteBooks.map(\.id) == [rootID, nestedID])
+        let shortcut = try #require(saved.favoriteBooks.last)
+        #expect(shortcut == reopened.books.first)
+        #expect(shortcut.title == "Renamed")
+        #expect(shortcut.position == 300)
+        #expect(try Data(contentsOf: reopened.audioURL(for: shortcut)) == audio)
+        #expect(saved.items(in: nil) == rootOrder)
+        #expect(saved.items(in: childID) == [.book(nestedID)])
+
+        try reopened.setFavorite(for: nestedID, isFavorite: false)
+        try reopened.setFavorite(for: nestedID, isFavorite: false)
+        let afterRemoval = LibraryStore(directory: sandbox.library)
+        guard case .ready(let remaining) = afterRemoval.catalog else {
+            Issue.record("Expected the library to reopen after unfavoriting")
+            return
+        }
+        #expect(!afterRemoval.isFavorite(nestedID))
+        #expect(remaining.favoriteBooks.map(\.id) == [rootID])
+        #expect(remaining.books == saved.books)
+        #expect(remaining.order == order)
+    }
+
+    @Test func invalidAndFailedFavoriteChangesPreservePreviousFavorites() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let ids = store.books.map(\.id)
+        let first = try #require(ids.first)
+        let unknown = UUID()
+        for id in ids {
+            try store.setFavorite(for: id, isFavorite: true)
+        }
+        let saved = try Data(contentsOf: sandbox.catalog)
+        #expect(throws: (any Error).self) { try store.setFavorite(for: unknown, isFavorite: true) }
+        for invalid in [[first], [first, first], [first, unknown]] {
+            #expect(throws: (any Error).self) { try store.reorderFavorites(invalid) }
+        }
+        #expect(try Data(contentsOf: sandbox.catalog) == saved)
+
+        let backup = sandbox.library.appendingPathComponent("saved.json")
+        try FileManager.default.moveItem(at: sandbox.catalog, to: backup)
+        try FileManager.default.createDirectory(at: sandbox.catalog, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) { try store.setFavorite(for: first, isFavorite: false) }
+        #expect(throws: (any Error).self) { try store.reorderFavorites(Array(ids.reversed())) }
+        guard case .ready(let current) = store.catalog else {
+            Issue.record("Expected failed saves to leave favorites available")
+            return
+        }
+        #expect(current.favoriteBookIDs == ids)
+        #expect(try Data(contentsOf: backup) == saved)
+
+        try FileManager.default.removeItem(at: sandbox.catalog)
+        try FileManager.default.moveItem(at: backup, to: sandbox.catalog)
+        guard case .ready(let restored) = LibraryStore(directory: sandbox.library).catalog else {
+            Issue.record("Expected the previously saved favorites to reopen")
+            return
+        }
+        #expect(restored.favoriteBookIDs == ids)
     }
 
     private struct RejectedAudio: Error {}
