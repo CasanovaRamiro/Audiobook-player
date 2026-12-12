@@ -438,3 +438,22 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -proj
 3. Tap and drag the timeline across chapters. Check that the chapter and elapsed time follow the preview, then that the final position matches after release. Reopen the book and check the saved position.
 4. Use the three-dot menu to rename, move to another folder, move to the root, and favorite or unfavorite a book. Check the book from both its source row and its shortcut.
 5. On the iPhone, check audible continuity during playback and while locked. Try system Play/Pause and both 15-second skips.
+
+## App appearance, 2026-12-12
+
+The **Appearance** menu in the main library offers **System**, **Light**, and **Dark**. The app defaults to **System** and saves the selected option.
+
+### Simulator compilation
+
+The unsigned generic iOS Simulator build passed with exit code 0. Xcode reported missing operating system version fields for the generic simulator placeholder.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+### Pending owner checks
+
+1. From the main library, open **Appearance** and select **Light** and **Dark** in turn. Confirm the library changes immediately and the menu marks the selected mode. Check that the menu is also present in an empty library.
+2. In each mode, open the player and the **New Folder** and rename sheets. Confirm each uses the selected appearance.
+3. Quit and reopen the app with **Dark** selected. Confirm **Dark** is still selected and applied.
+4. Select **System** and change the device appearance. Confirm the app follows both light and dark system settings.

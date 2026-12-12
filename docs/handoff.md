@@ -1,6 +1,8 @@
 # Continue this project
 
-U4 is implemented on `codex/u4-player-layout` from merged U3. The player shows a larger title, chapter context above the timeline, and a main row with Play/Pause and both 15-second skips. Use the secondary row for the 1- and 5-minute skips and the three-dot menu for book actions. The unsigned simulator compilation passed. The owner checks are pending. [U4 verification](verification.md#u4-player-layout-2026-12-11)
+Choose **System**, **Light**, or **Dark** from **Appearance** at the top left of the main library. The app defaults to **System** and remembers the selection across launches. [Appearance verification](verification.md#app-appearance-2026-12-12)
+
+U4 is on main. The player shows a larger title, chapter context above the timeline, and a main row with Play/Pause and both 15-second skips. Use the secondary row for the 1- and 5-minute skips and the three-dot menu for book actions. The unsigned simulator compilation passed. The owner checks are pending. [U4 verification](verification.md#u4-player-layout-2026-12-11)
 
 U3 is on main. Use **Favorite** and **Unfavorite** in the player's three-dot menu. Favorites appears above the ordinary root list and keeps its own drag order. Each shortcut opens the same book and listening position as its source row. The 27 core tests and unsigned simulator compilation passed. The owner checks are pending. [U3 verification](verification.md#u3-favorites-2026-12-11)
 
