@@ -18,21 +18,30 @@ public struct LibraryCatalog: Codable, Sendable {
         case withSubfolders = 3
         case withChapters = 4
         case withManualOrder = 5
+        case withFavorites = 6
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, books, folders, order
+        case version, books, folders, order, favoriteBookIDs
     }
 
-    private let version = Version.withManualOrder
+    private let version = Version.withFavorites
     public internal(set) var books: [Book]
     public internal(set) var folders: [Folder]
     public internal(set) var order: [LibraryItemID]
+    public internal(set) var favoriteBookIDs: [UUID]
+
+    public var favoriteBooks: [Book] {
+        guard !favoriteBookIDs.isEmpty else { return [] }
+        let booksByID = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return favoriteBookIDs.compactMap { booksByID[$0] }
+    }
 
     init(books: [Book] = []) {
         self.books = books
         folders = []
         order = books.map { .book($0.id) }
+        favoriteBookIDs = []
     }
 
     public init(from decoder: Decoder) throws {
@@ -55,7 +64,7 @@ public struct LibraryCatalog: Codable, Sendable {
         }
 
         let items = folders.map { LibraryItemID.folder($0.id) } + books.map { .book($0.id) }
-        if version == .withManualOrder {
+        if version.rawValue >= Version.withManualOrder.rawValue {
             order = try container.decode([LibraryItemID].self, forKey: .order)
             guard order.count == items.count, Set(order) == Set(items), Set(order).count == order.count else {
                 throw DecodingError.dataCorruptedError(
@@ -65,6 +74,19 @@ public struct LibraryCatalog: Codable, Sendable {
             }
         } else {
             order = items
+        }
+
+        if version.rawValue >= Version.withFavorites.rawValue {
+            favoriteBookIDs = try container.decode([UUID].self, forKey: .favoriteBookIDs)
+            let favorites = Set(favoriteBookIDs)
+            guard favorites.count == favoriteBookIDs.count, favorites.isSubset(of: Set(books.map(\.id))) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .favoriteBookIDs, in: container,
+                    debugDescription: "Favorites must reference existing audiobooks without duplicates."
+                )
+            }
+        } else {
+            favoriteBookIDs = []
         }
 
         var foldersByID: [UUID: Folder] = [:]

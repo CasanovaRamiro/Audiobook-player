@@ -28,6 +28,11 @@ public final class LibraryStore {
         return library.folders
     }
 
+    public func isFavorite(_ id: UUID) -> Bool {
+        guard case let .ready(library) = catalog else { return false }
+        return library.favoriteBookIDs.contains(id)
+    }
+
     private let directory: URL
     private var catalogURL: URL { directory.appendingPathComponent("library.json") }
     private var audioDirectory: URL { directory.appendingPathComponent("Audio", isDirectory: true) }
@@ -249,6 +254,29 @@ public final class LibraryStore {
         let members = Set(previous)
         var reordered = items.makeIterator()
         library.order = library.order.map { members.contains($0) ? reordered.next()! : $0 }
+        try writeCatalog(library)
+    }
+
+    public func setFavorite(for id: UUID, isFavorite: Bool) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        guard library.books.contains(where: { $0.id == id }) else { throw LibraryError.missingBook }
+        guard library.favoriteBookIDs.contains(id) != isFavorite else { return }
+        if isFavorite {
+            library.favoriteBookIDs.append(id)
+        } else {
+            library.favoriteBookIDs.removeAll { $0 == id }
+        }
+        try writeCatalog(library)
+    }
+
+    public func reorderFavorites(_ bookIDs: [UUID]) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        let previous = library.favoriteBookIDs
+        guard bookIDs.count == previous.count, Set(bookIDs) == Set(previous) else {
+            throw LibraryError.invalidOrder
+        }
+        guard bookIDs != previous else { return }
+        library.favoriteBookIDs = bookIDs
         try writeCatalog(library)
     }
 

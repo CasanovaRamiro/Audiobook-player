@@ -247,6 +247,9 @@ private struct LibraryRows: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     if folderID == nil {
+                        if !catalog.favoriteBookIDs.isEmpty {
+                            favorites(catalog.favoriteBooks)
+                        }
                         importStatus
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -260,7 +263,9 @@ private struct LibraryRows: View {
                                 }
                             case .book(let id):
                                 if let book = catalog.books.first(where: { $0.id == id }) {
-                                    bookRow(book, at: index, in: items)
+                                    bookButton(book)
+                                        .accessibilityActions { libraryReorderActions(at: index, in: items) }
+                                        .onDrag { beginDrag(.library(.book(id))) }
                                 }
                             }
                         }
@@ -286,6 +291,31 @@ private struct LibraryRows: View {
         }
     }
 
+    private func favorites(_ books: [Book]) -> some View {
+        let ids = books.map(\.id)
+        return Section {
+            ForEach(Array(books.enumerated()), id: \.element.id) { index, book in
+                VStack(spacing: 0) {
+                    insertion(.insertFavorite(before: book.id))
+                    bookButton(book)
+                        .accessibilityActions {
+                            reorderActions(at: index, in: ids) { id, next in
+                                place(.favorite(id), at: .insertFavorite(before: next))
+                            }
+                        }
+                        .onDrag { beginDrag(.favorite(book.id)) }
+                }
+            }
+            insertion(.insertFavorite(before: nil))
+        } header: {
+            Text("Favorites")
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
     @ViewBuilder
     private var importStatus: some View {
         switch library.importState {
@@ -307,7 +337,7 @@ private struct LibraryRows: View {
                 Capsule()
                     .fill(Color.accentColor)
                     .frame(height: 3)
-            } else if target != .insert(before: nil) {
+            } else if target != .insert(before: nil), target != .insertFavorite(before: nil) {
                 Divider()
             }
         }
@@ -340,7 +370,7 @@ private struct LibraryRows: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .accessibilityActions { reorderActions(at: index, in: items) }
+            .accessibilityActions { libraryReorderActions(at: index, in: items) }
 
             Button {
                 renamingFolder = folder
@@ -355,11 +385,11 @@ private struct LibraryRows: View {
         .buttonStyle(.plain)
         .background(Color.accentColor.opacity(isTargeted ? 0.14 : 0), in: .rect(cornerRadius: 8))
         .contentShape(Rectangle())
-        .onDrag { beginDrag(.folder(folder.id)) }
+        .onDrag { beginDrag(.library(.folder(folder.id))) }
         .onDrop(of: [.libraryDrag], delegate: dropDelegate(for: target))
     }
 
-    private func bookRow(_ book: Book, at index: Int, in items: [LibraryItemID]) -> some View {
+    private func bookButton(_ book: Book) -> some View {
         Button {
             show(book)
         } label: {
@@ -375,25 +405,31 @@ private struct LibraryRows: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityActions { reorderActions(at: index, in: items) }
-        .onDrag { beginDrag(.book(book.id)) }
+    }
+
+    private func libraryReorderActions(at index: Int, in items: [LibraryItemID]) -> some View {
+        reorderActions(at: index, in: items) { item, next in
+            place(.library(item), at: .insert(before: next))
+        }
     }
 
     @ViewBuilder
-    private func reorderActions(at index: Int, in items: [LibraryItemID]) -> some View {
+    private func reorderActions<ID>(
+        at index: Int, in items: [ID], placeBefore: @escaping (ID, ID?) -> Void
+    ) -> some View {
         if index > 0 {
             Button("Move Up") {
-                place(items[index], at: .insert(before: items[index - 1]))
+                placeBefore(items[index], items[index - 1])
             }
         }
         if index < items.count - 1 {
             Button("Move Down") {
-                place(items[index], at: .insert(before: items.dropFirst(index + 2).first))
+                placeBefore(items[index], items.dropFirst(index + 2).first)
             }
         }
     }
 
-    private func beginDrag(_ item: LibraryItemID) -> NSItemProvider {
+    private func beginDrag(_ item: LibraryDragItem) -> NSItemProvider {
         let drag = LibraryDrag(item: item)
         self.drag = drag
         highlightedTarget = nil
@@ -413,8 +449,7 @@ private struct LibraryRows: View {
             highlightedTarget: $highlightedTarget,
             accepts: {
                 guard let drag else { return false }
-                if case .intoFolder = target, case .folder = drag.item { return false }
-                return true
+                return target.accepts(drag.item)
             },
             receive: { receiveDrop(from: $0, to: target) }
         )
@@ -432,29 +467,41 @@ private struct LibraryRows: View {
         }
     }
 
-    private func place(_ item: LibraryItemID, at target: LibraryDropTarget) {
+    private func place(_ item: LibraryDragItem, at target: LibraryDropTarget) {
         guard case .ready(let catalog) = library.catalog else { return }
-        var items = catalog.items(in: folderID)
-        guard let source = items.firstIndex(of: item) else { return }
         do {
-            switch target {
-            case .insert(let next):
-                let destination: Int
-                if let next {
-                    guard let index = items.firstIndex(of: next) else { return }
-                    destination = index
-                } else {
-                    destination = items.endIndex
-                }
-                items.move(fromOffsets: IndexSet(integer: source), toOffset: destination)
+            switch (target, item) {
+            case (.insert(let next), .library(let source)):
+                guard let items = reordered(catalog.items(in: folderID), moving: source, before: next) else { return }
                 try library.reorderItems(items, in: folderID)
-            case .intoFolder(let destination):
-                guard case .book(let bookID) = item, items.contains(.folder(destination)) else { return }
+            case (.insertFavorite(let next), .favorite(let source)):
+                guard folderID == nil,
+                      let ids = reordered(catalog.favoriteBookIDs, moving: source, before: next) else { return }
+                try library.reorderFavorites(ids)
+            case (.intoFolder(let destination), .library(.book(let bookID))):
+                let items = catalog.items(in: folderID)
+                guard items.contains(.book(bookID)), items.contains(.folder(destination)) else { return }
                 try library.moveBook(for: bookID, to: destination)
+            default:
+                return
             }
         } catch {
             issue = error.localizedDescription
         }
+    }
+
+    private func reordered<ID: Equatable>(_ items: [ID], moving item: ID, before next: ID?) -> [ID]? {
+        guard let source = items.firstIndex(of: item) else { return nil }
+        let destination: Int
+        if let next {
+            guard let index = items.firstIndex(of: next) else { return nil }
+            destination = index
+        } else {
+            destination = items.endIndex
+        }
+        var reordered = items
+        reordered.move(fromOffsets: IndexSet(integer: source), toOffset: destination)
+        return reordered
     }
 }
 
@@ -464,13 +511,28 @@ private extension UTType {
 }
 
 private struct LibraryDrag: Sendable {
-    let item: LibraryItemID
+    let item: LibraryDragItem
     let token = Data(UUID().uuidString.utf8)
+}
+
+private enum LibraryDragItem: Sendable {
+    case library(LibraryItemID)
+    case favorite(UUID)
 }
 
 private enum LibraryDropTarget: Equatable {
     case insert(before: LibraryItemID?)
+    case insertFavorite(before: UUID?)
     case intoFolder(UUID)
+
+    func accepts(_ item: LibraryDragItem) -> Bool {
+        switch (self, item) {
+        case (.insert, .library), (.insertFavorite, .favorite), (.intoFolder, .library(.book)):
+            true
+        default:
+            false
+        }
+    }
 }
 
 private struct LibraryDropDelegate: DropDelegate {
