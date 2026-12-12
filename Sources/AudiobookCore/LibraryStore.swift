@@ -137,6 +137,7 @@ public final class LibraryStore {
             try Task.checkCancellation()
             guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
             library.books.append(book)
+            library.order.append(.book(book.id))
             try writeCatalog(library)
             saved = true
             importState = .idle
@@ -184,7 +185,9 @@ public final class LibraryStore {
         }
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        library.folders.append(Folder(id: UUID(), name: name, parentID: parentID))
+        let folder = Folder(id: UUID(), name: name, parentID: parentID)
+        library.folders.append(folder)
+        library.order.append(.folder(folder.id))
         try writeCatalog(library)
     }
 
@@ -228,6 +231,24 @@ public final class LibraryStore {
         }
         guard library.books[index].folderID != folderID else { return }
         library.books[index].folderID = folderID
+        library.order.removeAll { $0 == .book(id) }
+        library.order.append(.book(id))
+        try writeCatalog(library)
+    }
+
+    public func reorderItems(_ items: [LibraryItemID], in folderID: UUID?) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        if let folderID, !library.folders.contains(where: { $0.id == folderID }) {
+            throw LibraryError.missingFolder
+        }
+        let previous = library.items(in: folderID)
+        guard items.count == previous.count, Set(items) == Set(previous) else {
+            throw LibraryError.invalidOrder
+        }
+        guard items != previous else { return }
+        let members = Set(previous)
+        var reordered = items.makeIterator()
+        library.order = library.order.map { members.contains($0) ? reordered.next()! : $0 }
         try writeCatalog(library)
     }
 
@@ -321,6 +342,7 @@ public final class LibraryStore {
 
     private enum LibraryError: LocalizedError {
         case invalidPath
+        case invalidOrder
         case invalidTitle
         case invalidChapterSelection
         case invalidChapterDuration
@@ -334,6 +356,7 @@ public final class LibraryStore {
 
         var errorDescription: String? {
             switch self {
+            case .invalidOrder: "The library changed. Try reordering its current items again."
             case .invalidPath: "This audiobook's saved file location is invalid."
             case .invalidTitle: "Enter a title for this audiobook."
             case .invalidChapterSelection: "Choose at least two MP3 files to import as chapters."

@@ -2,6 +2,8 @@
 
 ## Confirmed requirements
 
+- U1: freely interleave books and folders at the root and in every folder using drag reordering. Persist the order across launches and preserve existing books, folder membership, chapters, and progress.
+
 - Build a polished mobile audiobook player for the user's own iPhone 16. The sole initial user is the project owner.
 - The connected device is an iPhone 16 Pro running iOS 27.2.1. Xcode 27.2 is installed and builds the app.
 - Use the owner's existing M4B audiobook files. The owner confirmed successful import and playback of a real file on the iPhone.
@@ -42,6 +44,8 @@
 - Use pnpm if JavaScript or TypeScript is selected.
 
 ## Assumptions
+
+- U1: new books/folders and books moved to a destination append to its order. Upgrade retains the previous folders-first display until manually reordered.
 
 - Imported books remain available inside the app independently of the original file. This awaits confirmation.
 - Cloud sync, accounts, online audiobook catalogs, and purchases are unnecessary for the first version. This awaits confirmation.

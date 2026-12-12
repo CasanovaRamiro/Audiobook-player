@@ -1,5 +1,7 @@
 # Continue this project
 
+U1 is implemented on `codex/u1-library-order` from accepted L7 main. Books and folders can be interleaved at root and in every folder using native list drag reordering or **Edit** handles. Version 5 persists presentation order independently of book metadata and chapter order. Existing catalogs retain their display order on upgrade. Core tests and one simulator compilation passed. UI, drag feel, audible continuity, and phone acceptance remain with the owner. See [U1 verification](verification.md#u1-mixed-library-ordering-2026-12-11) and [the UX plan](library-ux-plan.md). U2–U4 are outside this PR.
+
 Grouped MP3 import (L7) is implemented on `codex/l7-mp3-chapters`, based on merged L6. From the library root, open **Import audiobook**, choose **MP3 Chapters**, and select at least two files. Review their order and enter a title. The player uses one timeline across the ordered chapters. See the [L7 verification record](verification.md#l7-grouped-mp3-chapters-2026-12-11) for checks and the pending iPhone journey.
 
 Tap the pencil on a folder row to edit its name. Use **New Folder** inside a folder to create a child. Use the folder button on a book row to browse destinations, then choose **Move Here** or **Move to Library Root**. The catalog reads legacy catalogs and writes version 4 on its next successful save. See the [L6 verification record](verification.md#l6-folder-renaming-2026-12-11).

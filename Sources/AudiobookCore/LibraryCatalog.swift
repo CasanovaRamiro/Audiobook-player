@@ -6,25 +6,33 @@ public struct Folder: Codable, Identifiable, Equatable, Sendable {
     public let parentID: UUID?
 }
 
+public enum LibraryItemID: Codable, Hashable, Sendable {
+    case book(UUID)
+    case folder(UUID)
+}
+
 public struct LibraryCatalog: Codable, Sendable {
     private enum Version: Int, Codable, Sendable {
         case withFolders = 1
         case withBookMembership = 2
         case withSubfolders = 3
         case withChapters = 4
+        case withManualOrder = 5
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, books, folders
+        case version, books, folders, order
     }
 
-    private let version = Version.withChapters
+    private let version = Version.withManualOrder
     public internal(set) var books: [Book]
     public internal(set) var folders: [Folder]
+    public internal(set) var order: [LibraryItemID]
 
     init(books: [Book] = []) {
         self.books = books
         folders = []
+        order = books.map { .book($0.id) }
     }
 
     public init(from decoder: Decoder) throws {
@@ -34,7 +42,7 @@ public struct LibraryCatalog: Codable, Sendable {
         folders = try container.decode([Folder].self, forKey: .folders)
         guard books.allSatisfy({ book in
             guard let chapters = book.chapters else { return true }
-            return version == .withChapters
+            return version.rawValue >= Version.withChapters.rawValue
                 && chapters.count >= 2
                 && chapters.first?.audioFilePath == book.audioFilePath
                 && chapters.allSatisfy { PlaybackTime.knownDuration($0.duration) != nil }
@@ -44,6 +52,19 @@ public struct LibraryCatalog: Codable, Sendable {
                 forKey: .books, in: container,
                 debugDescription: "An audiobook has an invalid chapter list."
             )
+        }
+
+        let items = folders.map { LibraryItemID.folder($0.id) } + books.map { .book($0.id) }
+        if version == .withManualOrder {
+            order = try container.decode([LibraryItemID].self, forKey: .order)
+            guard order.count == items.count, Set(order) == Set(items), Set(order).count == order.count else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .order, in: container,
+                    debugDescription: "The library order must reference every book and folder exactly once."
+                )
+            }
+        } else {
+            order = items
         }
 
         var foldersByID: [UUID: Folder] = [:]
@@ -78,6 +99,14 @@ public struct LibraryCatalog: Codable, Sendable {
                 debugDescription: "An audiobook references an unknown folder."
             )
         }
+    }
+
+    public func items(in folderID: UUID?) -> [LibraryItemID] {
+        let members = Set(
+            folders.filter { $0.parentID == folderID }.map { LibraryItemID.folder($0.id) }
+                + books.filter { $0.folderID == folderID }.map { .book($0.id) }
+        )
+        return order.filter { members.contains($0) }
     }
 
     static func decode(_ data: Data) throws -> Self {
