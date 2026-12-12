@@ -1,4 +1,5 @@
 import AudiobookCore
+import CoreTransferable
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -256,38 +257,12 @@ private struct LibraryRows: View {
 
     var body: some View {
         if case .ready(let catalog) = library.catalog {
-            let items = catalog.items(in: folderID)
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    if folderID == nil {
-                        if !catalog.favoriteBookIDs.isEmpty {
-                            favorites(catalog.favoriteBooks)
-                        }
-                        importStatus
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    ForEach(Array(items.enumerated()), id: \.element) { index, item in
-                        VStack(spacing: 0) {
-                            insertion(.insert(before: item))
-                            switch item {
-                            case .folder(let id):
-                                if let folder = catalog.folders.first(where: { $0.id == id }) {
-                                    folderRow(folder, at: index, in: items)
-                                }
-                            case .book(let id):
-                                if let book = catalog.books.first(where: { $0.id == id }) {
-                                    bookButton(book)
-                                        .accessibilityActions { libraryReorderActions(at: index, in: items) }
-                                        .onDrag { beginDrag(.library(.book(id))) }
-                                }
-                            }
-                        }
-                    }
-                    if !items.isEmpty {
-                        insertion(.insert(before: nil))
-                    }
+            Group {
+                if #available(iOS 27.0, *) {
+                    nativeRows(catalog)
+                } else {
+                    legacyRows(catalog)
                 }
-                .padding(.horizontal, 16)
             }
             .onDisappear {
                 drag = nil
@@ -302,6 +277,158 @@ private struct LibraryRows: View {
                 Text(issue ?? "")
             }
         }
+    }
+
+    private func legacyRows(_ catalog: LibraryCatalog) -> some View {
+        let items = catalog.items(in: folderID)
+        return ScrollView {
+            LazyVStack(spacing: 0) {
+                if folderID == nil {
+                    if !catalog.favoriteBookIDs.isEmpty {
+                        favorites(catalog.favoriteBooks)
+                    }
+                    importStatus
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ForEach(Array(items.enumerated()), id: \.element) { index, item in
+                    VStack(spacing: 0) {
+                        insertion(.insert(before: item))
+                        switch item {
+                        case .folder(let id):
+                            if let folder = catalog.folders.first(where: { $0.id == id }) {
+                                folderRow(folder, at: index, in: items)
+                            }
+                        case .book(let id):
+                            if let book = catalog.books.first(where: { $0.id == id }) {
+                                bookButton(book)
+                                    .accessibilityActions { libraryReorderActions(at: index, in: items) }
+                                    .onDrag { beginDrag(.library(.book(id))) }
+                            }
+                        }
+                    }
+                }
+                if !items.isEmpty {
+                    insertion(.insert(before: nil))
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    @available(iOS 27.0, *)
+    private func nativeRows(_ catalog: LibraryCatalog) -> some View {
+        let items = catalog.items(in: folderID)
+        return ScrollView {
+            LazyVStack(spacing: 12) {
+                if folderID == nil {
+                    if !catalog.favoriteBookIDs.isEmpty {
+                        Text("Favorites")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityAddTraits(.isHeader)
+                        nativeCollection(catalog.favoriteBookIDs.map { NativeLibraryItem(id: .favorite($0)) }, catalog: catalog)
+                        Divider()
+                    }
+                    importStatus
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                nativeCollection(items.map { NativeLibraryItem(id: .library($0)) }, catalog: catalog)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    @available(iOS 27.0, *)
+    private func nativeCollection(_ items: [NativeLibraryItem], catalog: LibraryCatalog) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(items) { item in
+                nativeRow(item, in: items, catalog: catalog)
+                    .padding(.vertical, 8)
+            }
+            .reorderable()
+        }
+        .reorderContainer(for: NativeLibraryItem.self) { difference in
+            guard difference.sources.count == 1, let source = difference.sources.first,
+                  items.contains(where: { $0.id == source }) else { return }
+            let next: LibraryDragItem?
+            switch difference.destination.position {
+            case .before(let id): next = id
+            case .end: next = nil
+            }
+            switch source {
+            case .library:
+                if case .library(let item) = next {
+                    place(source, at: .insert(before: item))
+                } else if next == nil {
+                    place(source, at: .insert(before: nil))
+                }
+            case .favorite:
+                if case .favorite(let id) = next {
+                    place(source, at: .insertFavorite(before: id))
+                } else if next == nil {
+                    place(source, at: .insertFavorite(before: nil))
+                }
+            }
+        }
+        .dragContainer(for: NativeLibraryItem.self) { (id: LibraryDragItem) in
+            items.filter { $0.id == id }
+        }
+        .dragConfiguration(DragConfiguration(allowMove: true))
+    }
+
+    @available(iOS 27.0, *)
+    @ViewBuilder
+    private func nativeRow(_ item: NativeLibraryItem, in items: [NativeLibraryItem], catalog: LibraryCatalog) -> some View {
+        let index = items.firstIndex(where: { $0.id == item.id }) ?? 0
+        switch item.id {
+        case .library(.folder(let id)):
+            if let folder = catalog.folders.first(where: { $0.id == id }) {
+                folderRowContent(folder)
+                    .accessibilityActions { libraryReorderActions(at: index, in: catalog.items(in: folderID)) }
+                    .dropDestination(for: NativeLibraryItem.self) { received, session in
+                        guard let source = folderDropSource(session, in: catalog),
+                              received.count == 1, received.first?.id == source else { return }
+                        highlightedTarget = nil
+                        place(source, at: .intoFolder(id))
+                    }
+                    .dropConfiguration { session in
+                        DropConfiguration(operation: folderDropSource(session, in: catalog) == nil ? .forbidden : .move)
+                    }
+                    .onDropSessionUpdated { session in
+                        switch session.phase {
+                        case .entering, .active:
+                            highlightedTarget = folderDropSource(session, in: catalog) == nil ? nil : .intoFolder(id)
+                        default:
+                            if highlightedTarget == .intoFolder(id) { highlightedTarget = nil }
+                        }
+                    }
+            }
+        case .library(.book(let id)):
+            if let book = catalog.books.first(where: { $0.id == id }) {
+                bookButton(book)
+                    .accessibilityActions { libraryReorderActions(at: index, in: catalog.items(in: folderID)) }
+            }
+        case .favorite(let id):
+            if let book = catalog.books.first(where: { $0.id == id }) {
+                bookButton(book)
+                    .accessibilityActions {
+                        reorderActions(at: index, in: catalog.favoriteBookIDs) { source, next in
+                            place(.favorite(source), at: .insertFavorite(before: next))
+                        }
+                    }
+            }
+        }
+    }
+
+    @available(iOS 27.0, *)
+    private func folderDropSource(_ session: DropSession, in catalog: LibraryCatalog) -> LibraryDragItem? {
+        guard session.suggestedOperations.contains(.move),
+              let sources = session.localSession?.draggedItemIDs(for: LibraryDragItem.self),
+              sources.count == 1, let source = sources.first,
+              case .library(.book(let id)) = source,
+              catalog.items(in: folderID).contains(.book(id)) else { return nil }
+        return source
     }
 
     private func favorites(_ books: [Book]) -> some View {
@@ -362,6 +489,13 @@ private struct LibraryRows: View {
     }
 
     private func folderRow(_ folder: Folder, at index: Int, in items: [LibraryItemID]) -> some View {
+        folderRowContent(folder)
+            .accessibilityActions { libraryReorderActions(at: index, in: items) }
+            .onDrag { beginDrag(.library(.folder(folder.id))) }
+            .onDrop(of: [.libraryDrag], delegate: dropDelegate(for: .intoFolder(folder.id)))
+    }
+
+    private func folderRowContent(_ folder: Folder) -> some View {
         let target = LibraryDropTarget.intoFolder(folder.id)
         let isTargeted = highlightedTarget == target
         return HStack(spacing: 8) {
@@ -383,7 +517,6 @@ private struct LibraryRows: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .accessibilityActions { libraryReorderActions(at: index, in: items) }
 
             Button {
                 renamingFolder = folder
@@ -398,8 +531,6 @@ private struct LibraryRows: View {
         .buttonStyle(.plain)
         .background(Color.accentColor.opacity(isTargeted ? 0.14 : 0), in: .rect(cornerRadius: 8))
         .contentShape(Rectangle())
-        .onDrag { beginDrag(.library(.folder(folder.id))) }
-        .onDrop(of: [.libraryDrag], delegate: dropDelegate(for: target))
     }
 
     private func bookButton(_ book: Book) -> some View {
@@ -528,9 +659,18 @@ private struct LibraryDrag: Sendable {
     let token = Data(UUID().uuidString.utf8)
 }
 
-private enum LibraryDragItem: Sendable {
+private enum LibraryDragItem: Codable, Hashable, Sendable {
     case library(LibraryItemID)
     case favorite(UUID)
+}
+
+private struct NativeLibraryItem: Identifiable, Codable, Transferable {
+    let id: LibraryDragItem
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .libraryDrag)
+            .visibility(.ownProcess)
+    }
 }
 
 private enum LibraryDropTarget: Equatable {
