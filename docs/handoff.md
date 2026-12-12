@@ -1,10 +1,12 @@
 # Continue this project
 
-U1 is implemented on `codex/u1-library-order` from accepted L7 main. Books and folders can be interleaved at root and in every folder using native list drag reordering or **Edit** handles. Version 5 persists presentation order independently of book metadata and chapter order. Existing catalogs retain their display order on upgrade. Core tests and one simulator compilation passed. UI, drag feel, audible continuity, and phone acceptance remain with the owner. See [U1 verification](verification.md#u1-mixed-library-ordering-2026-12-11) and [the UX plan](library-ux-plan.md). U2–U4 are outside this PR.
+U2 is implemented on `codex/u2-folder-drop` from merged U1. Long-press a book and drop it onto a highlighted folder to move it there. Drop at an insertion line to reorder books or folders in their current location. VoiceOver offers **Move Up** and **Move Down** for reordering. Tap a book to open the player, then use its three-dot menu to rename the book or move it to another folder or the root. The unsigned simulator compilation passed. See [U2 verification](verification.md#u2-folder-drops-and-player-actions-2026-12-11) and [the UX plan](library-ux-plan.md) for the remaining owner checks.
+
+U1 is on main. Catalog version 5 persists mixed book and folder order at every location. See [U1 verification](verification.md#u1-mixed-library-ordering-2026-12-11).
 
 Grouped MP3 import (L7) is implemented on `codex/l7-mp3-chapters`, based on merged L6. From the library root, open **Import audiobook**, choose **MP3 Chapters**, and select at least two files. Review their order and enter a title. The player uses one timeline across the ordered chapters. See the [L7 verification record](verification.md#l7-grouped-mp3-chapters-2026-12-11) for checks and the pending iPhone journey.
 
-Tap the pencil on a folder row to edit its name. Use **New Folder** inside a folder to create a child. Use the folder button on a book row to browse destinations, then choose **Move Here** or **Move to Library Root**. The catalog reads legacy catalogs and writes version 4 on its next successful save. See the [L6 verification record](verification.md#l6-folder-renaming-2026-12-11).
+Tap the pencil on a folder row to edit its name. Use **New Folder** inside a folder to create a child. See the [L6 verification record](verification.md#l6-folder-renaming-2026-12-11).
 
 Single-file MP3 import, display-title renaming, and playback navigation are on main. See the verification records for [MP3 import](verification.md#l2-single-file-mp3-books-2026-12-11), [book renaming](verification.md#l1-book-renaming-2026-12-10-and-2026-12-11), and [playback navigation](verification.md#playback-navigation-2026-12-10).
 

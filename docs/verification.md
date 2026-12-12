@@ -371,3 +371,20 @@ Owner acceptance remains unverified:
 5. Open a grouped MP3 book and confirm chapter order, saved progress, and playback remain intact. Check audible continuity and lock-screen behavior on the phone.
 
 Version 5 catalogs require this app version or a later compatible version. An older build cannot read the new catalog format. Keep the same app identity and install updates in place.
+
+## U2 folder drops and player actions, 2026-12-11
+
+Drop on a folder body with the **Move into folder** highlight to append the book to that folder. Drop at a horizontal insertion line to reorder siblings. VoiceOver offers **Move Up** and **Move Down** on library items. To rename or move a book without dragging, tap the book and use the player's three-dot menu. The folder pencil still opens the folder rename form.
+
+The unsigned simulator compilation passed with Xcode 27.2. Xcode emitted a simulator placeholder operating-system-version diagnostic. This change uses the existing core store operations and catalog format. The selected check covered app compilation.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+Owner acceptance remains unverified:
+
+1. Drag a book into an empty folder. At the root and in a subfolder, drag a book into a populated folder and confirm it appears last.
+2. Reorder books and folders before and after neighboring folders, including first and last positions. Check the line and folder highlight. Try a folder-to-folder drop, an external drop, and a cancelled drag. Check that those attempts save no changes.
+3. Tap a book to open the player. Rename it from the three-dot menu. Move it to another folder, then move it to the root while the player stays open. Confirm the menu updates after each move. Cancel a move from the picker, then rename a folder with its pencil.
+4. Relaunch and check membership and mixed order. Reopen a moved grouped MP3 book and check chapter order and saved progress. On the iPhone, check audible continuity during a move and confirm lock-screen playback and controls.

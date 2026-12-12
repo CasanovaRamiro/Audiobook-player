@@ -11,7 +11,7 @@ struct LibraryView: View {
     @State private var choosingFile = false
     @State private var importMode: ImportMode = .single
     @State private var chapterSelection: ChapterSelection?
-    @State private var bookAction: BookAction?
+    @State private var showingPlayer = false
     @State private var renamingFolder: Folder?
 
     var body: some View {
@@ -35,7 +35,6 @@ struct LibraryView: View {
             .toolbar {
                 if case .ready = library.catalog {
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        EditButton()
                         Button {
                             creatingFolder = true
                         } label: {
@@ -77,17 +76,8 @@ struct LibraryView: View {
         .sheet(item: $renamingFolder) { folder in
             FolderRenameView(folder: folder, library: library)
         }
-        .sheet(item: $bookAction) { action in
-            switch action {
-            case .open:
-                PlayerView(playback: playback)
-            case .rename(let book):
-                BookRenameView(book: book, playback: playback)
-            case .move(let book):
-                MoveBookView(book: book, library: library) {
-                    bookAction = nil
-                }
-            }
+        .sheet(isPresented: $showingPlayer) {
+            PlayerView(library: library, playback: playback)
         }
     }
 
@@ -110,11 +100,9 @@ struct LibraryView: View {
         }
     }
 
-    private func show(_ action: BookAction) {
-        if case .open(let book) = action {
-            playback.open(book)
-        }
-        bookAction = action
+    private func show(_ book: Book) {
+        playback.open(book)
+        showingPlayer = true
     }
 
     private var isImporting: Bool {
@@ -131,19 +119,7 @@ struct LibraryView: View {
                 description: Text("Import one M4B or MP3 file, or group multiple MP3 files as chapters.")
             )
         } else {
-            List {
-                switch library.importState {
-                case .idle:
-                    EmptyView()
-                case .importing:
-                    ProgressView("Importing audiobook…")
-                case .failed(let message):
-                    Label(message, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                }
-
-                LibraryRows(library: library, folderID: nil, show: show, renamingFolder: $renamingFolder)
-            }
+            LibraryRows(library: library, folderID: nil, show: show, renamingFolder: $renamingFolder)
         }
     }
 }
@@ -220,22 +196,10 @@ private struct ChapterImportView: View {
     }
 }
 
-private enum BookAction: Identifiable {
-    case open(Book)
-    case rename(Book)
-    case move(Book)
-
-    var id: UUID {
-        switch self {
-        case .open(let book), .rename(let book), .move(let book): book.id
-        }
-    }
-}
-
 private struct FolderView: View {
     let folderID: UUID
     let library: LibraryStore
-    let show: (BookAction) -> Void
+    let show: (Book) -> Void
     @Binding var renamingFolder: Folder?
 
     @State private var creatingFolder = false
@@ -249,15 +213,12 @@ private struct FolderView: View {
             if children.isEmpty, books.isEmpty {
                 ContentUnavailableView("Empty folder", systemImage: "folder")
             } else {
-                List {
-                    LibraryRows(library: library, folderID: folderID, show: show, renamingFolder: $renamingFolder)
-                }
+                LibraryRows(library: library, folderID: folderID, show: show, renamingFolder: $renamingFolder)
             }
         }
         .navigationTitle(folder?.name ?? "")
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                EditButton()
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     creatingFolder = true
                 } label: {
@@ -274,35 +235,47 @@ private struct FolderView: View {
 private struct LibraryRows: View {
     let library: LibraryStore
     let folderID: UUID?
-    let show: (BookAction) -> Void
+    let show: (Book) -> Void
     @Binding var renamingFolder: Folder?
+    @State private var drag: LibraryDrag?
+    @State private var highlightedTarget: LibraryDropTarget?
     @State private var issue: String?
 
     var body: some View {
         if case .ready(let catalog) = library.catalog {
             let items = catalog.items(in: folderID)
-            ForEach(items, id: \.self) { item in
-                switch item {
-                case .folder(let id):
-                    if let folder = catalog.folders.first(where: { $0.id == id }) {
-                        FolderRow(folder: folder) { renamingFolder = folder }
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if folderID == nil {
+                        importStatus
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                case .book(let id):
-                    if let book = catalog.books.first(where: { $0.id == id }) {
-                        BookRow(book: book, show: show)
+                    ForEach(Array(items.enumerated()), id: \.element) { index, item in
+                        VStack(spacing: 0) {
+                            insertion(.insert(before: item))
+                            switch item {
+                            case .folder(let id):
+                                if let folder = catalog.folders.first(where: { $0.id == id }) {
+                                    folderRow(folder, at: index, in: items)
+                                }
+                            case .book(let id):
+                                if let book = catalog.books.first(where: { $0.id == id }) {
+                                    bookRow(book, at: index, in: items)
+                                }
+                            }
+                        }
+                    }
+                    if !items.isEmpty {
+                        insertion(.insert(before: nil))
                     }
                 }
+                .padding(.horizontal, 16)
             }
-            .onMove { indices, destination in
-                var reordered = items
-                reordered.move(fromOffsets: indices, toOffset: destination)
-                do {
-                    try library.reorderItems(reordered, in: folderID)
-                } catch {
-                    issue = error.localizedDescription
-                }
+            .onDisappear {
+                drag = nil
+                highlightedTarget = nil
             }
-            .alert("Could not reorder", isPresented: Binding(
+            .alert("Could not update library", isPresented: Binding(
                 get: { issue != nil },
                 set: { if !$0 { issue = nil } }
             )) {
@@ -312,88 +285,230 @@ private struct LibraryRows: View {
             }
         }
     }
-}
 
-private struct FolderRow: View {
-    let folder: Folder
-    let rename: () -> Void
+    @ViewBuilder
+    private var importStatus: some View {
+        switch library.importState {
+        case .idle:
+            EmptyView()
+        case .importing:
+            ProgressView("Importing audiobook…")
+                .padding(.vertical, 12)
+        case .failed(let message):
+            Label(message, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.red)
+                .padding(.vertical, 12)
+        }
+    }
 
-    var body: some View {
-        HStack(spacing: 8) {
-            FolderLink(folder: folder)
-            Spacer()
-            Button(action: rename) {
-                Image(systemName: "pencil")
-                    .foregroundStyle(.tint)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+    private func insertion(_ target: LibraryDropTarget) -> some View {
+        ZStack {
+            if highlightedTarget == target {
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(height: 3)
+            } else if target != .insert(before: nil) {
+                Divider()
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Rename folder \(folder.name)")
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: 16)
+        .contentShape(Rectangle())
+        .onDrop(of: [.libraryDrag], delegate: dropDelegate(for: target))
+        .accessibilityHidden(true)
     }
-}
 
-private struct FolderLink: View {
-    let folder: Folder
-
-    var body: some View {
-        NavigationLink(value: folder.id) {
-            Label(folder.name, systemImage: "folder")
-        }
-    }
-}
-
-private struct BookRow: View {
-    let book: Book
-    let show: (BookAction) -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button {
-                show(.open(book))
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(book.title)
-                    if book.position > 0 {
-                        Text("Saved at \(audiobookTime(book.position))")
-                            .font(.subheadline)
+    private func folderRow(_ folder: Folder, at index: Int, in items: [LibraryItemID]) -> some View {
+        let target = LibraryDropTarget.intoFolder(folder.id)
+        let isTargeted = highlightedTarget == target
+        return HStack(spacing: 8) {
+            NavigationLink(value: folder.id) {
+                HStack {
+                    Label(folder.name, systemImage: "folder")
+                    Spacer(minLength: 0)
+                    if isTargeted {
+                        Text("Move into folder")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tint)
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
+            .accessibilityActions { reorderActions(at: index, in: items) }
 
             Button {
-                show(.rename(book))
+                renamingFolder = folder
             } label: {
                 Image(systemName: "pencil")
                     .foregroundStyle(.tint)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("Rename \(book.title)")
-
-            Button {
-                show(.move(book))
-            } label: {
-                Image(systemName: "folder")
-                    .foregroundStyle(.tint)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Move \(book.title)")
+            .accessibilityLabel("Rename folder \(folder.name)")
         }
         .buttonStyle(.plain)
+        .background(Color.accentColor.opacity(isTargeted ? 0.14 : 0), in: .rect(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onDrag { beginDrag(.folder(folder.id)) }
+        .onDrop(of: [.libraryDrag], delegate: dropDelegate(for: target))
+    }
+
+    private func bookRow(_ book: Book, at index: Int, in items: [LibraryItemID]) -> some View {
+        Button {
+            show(book)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(book.title)
+                if book.position > 0 {
+                    Text("Saved at \(audiobookTime(book.position))")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityActions { reorderActions(at: index, in: items) }
+        .onDrag { beginDrag(.book(book.id)) }
+    }
+
+    @ViewBuilder
+    private func reorderActions(at index: Int, in items: [LibraryItemID]) -> some View {
+        if index > 0 {
+            Button("Move Up") {
+                place(items[index], at: .insert(before: items[index - 1]))
+            }
+        }
+        if index < items.count - 1 {
+            Button("Move Down") {
+                place(items[index], at: .insert(before: items.dropFirst(index + 2).first))
+            }
+        }
+    }
+
+    private func beginDrag(_ item: LibraryItemID) -> NSItemProvider {
+        let drag = LibraryDrag(item: item)
+        self.drag = drag
+        highlightedTarget = nil
+
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.libraryDrag.identifier,
+                                            visibility: .ownProcess) { completion in
+            completion(drag.token, nil)
+            return nil
+        }
+        return provider
+    }
+
+    private func dropDelegate(for target: LibraryDropTarget) -> LibraryDropDelegate {
+        LibraryDropDelegate(
+            target: target,
+            highlightedTarget: $highlightedTarget,
+            accepts: {
+                guard let drag else { return false }
+                if case .intoFolder = target, case .folder = drag.item { return false }
+                return true
+            },
+            receive: { receiveDrop(from: $0, to: target) }
+        )
+    }
+
+    private func receiveDrop(from provider: NSItemProvider, to target: LibraryDropTarget) {
+        guard let expected = drag else { return }
+        provider.loadDataRepresentation(forTypeIdentifier: UTType.libraryDrag.identifier) { data, _ in
+            Task { @MainActor in
+                guard drag?.token == expected.token, data == expected.token else { return }
+                drag = nil
+                highlightedTarget = nil
+                place(expected.item, at: target)
+            }
+        }
+    }
+
+    private func place(_ item: LibraryItemID, at target: LibraryDropTarget) {
+        guard case .ready(let catalog) = library.catalog else { return }
+        var items = catalog.items(in: folderID)
+        guard let source = items.firstIndex(of: item) else { return }
+        do {
+            switch target {
+            case .insert(let next):
+                let destination: Int
+                if let next {
+                    guard let index = items.firstIndex(of: next) else { return }
+                    destination = index
+                } else {
+                    destination = items.endIndex
+                }
+                items.move(fromOffsets: IndexSet(integer: source), toOffset: destination)
+                try library.reorderItems(items, in: folderID)
+            case .intoFolder(let destination):
+                guard case .book(let bookID) = item, items.contains(.folder(destination)) else { return }
+                try library.moveBook(for: bookID, to: destination)
+            }
+        } catch {
+            issue = error.localizedDescription
+        }
     }
 }
 
-private struct MoveBookView: View {
-    let book: Book
-    let library: LibraryStore
-    let close: () -> Void
+private extension UTType {
+    static let libraryDrag = UTType(exportedAs: "com.ramirocasanova.audiobookplayer.library-drag",
+                                    conformingTo: .data)
+}
 
+private struct LibraryDrag: Sendable {
+    let item: LibraryItemID
+    let token = Data(UUID().uuidString.utf8)
+}
+
+private enum LibraryDropTarget: Equatable {
+    case insert(before: LibraryItemID?)
+    case intoFolder(UUID)
+}
+
+private struct LibraryDropDelegate: DropDelegate {
+    let target: LibraryDropTarget
+    @Binding var highlightedTarget: LibraryDropTarget?
+    let accepts: () -> Bool
+    let receive: (NSItemProvider) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        accepts() && info.hasItemsConforming(to: [.libraryDrag])
+    }
+
+    func dropEntered(info: DropInfo) {
+        highlightedTarget = target
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: accepts() ? .move : .forbidden)
+    }
+
+    func dropExited(info: DropInfo) {
+        if highlightedTarget == target { highlightedTarget = nil }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dropExited(info: info)
+        let providers = info.itemProviders(for: [.libraryDrag])
+        guard accepts(), providers.count == 1, let provider = providers.first else { return false }
+        receive(provider)
+        return true
+    }
+}
+
+struct MoveBookView: View {
+    let bookID: UUID
+    let library: LibraryStore
+
+    @Environment(\.dismiss) private var dismiss
     @State private var issue: String?
 
     var body: some View {
@@ -416,17 +531,17 @@ private struct MoveBookView: View {
             }
             if let folder {
                 Section {
-                    destination("Move Here", systemImage: "folder", folderID: folder.id)
+                    destination(folderID: folder.id)
                 } header: {
                     Text(folderPath(to: folder))
                 }
-            } else {
-                destination("Move to Library Root", systemImage: "books.vertical", folderID: nil)
             }
             if !folders.isEmpty {
                 Section("Folders") {
                     ForEach(folders) { child in
-                        FolderLink(folder: child)
+                        NavigationLink(value: child.id) {
+                            Label(child.name, systemImage: "folder")
+                        }
                     }
                 }
             }
@@ -435,7 +550,7 @@ private struct MoveBookView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Cancel", action: close)
+                Button("Cancel") { dismiss() }
             }
         }
     }
@@ -451,18 +566,18 @@ private struct MoveBookView: View {
         return names.reversed().joined(separator: " / ")
     }
 
-    private func destination(_ name: String, systemImage: String, folderID: UUID?) -> some View {
-        let isCurrent = folderID == book.folderID
+    private func destination(folderID: UUID) -> some View {
+        let isCurrent = library.books.first { $0.id == bookID }?.folderID == folderID
         return Button {
             do {
-                try library.moveBook(for: book.id, to: folderID)
-                close()
+                try library.moveBook(for: bookID, to: folderID)
+                dismiss()
             } catch {
                 issue = error.localizedDescription
             }
         } label: {
             HStack {
-                Label(name, systemImage: systemImage)
+                Label("Move Here", systemImage: "folder")
                 if isCurrent {
                     Spacer()
                     Text("Current")
