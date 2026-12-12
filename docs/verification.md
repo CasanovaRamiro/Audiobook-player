@@ -345,3 +345,29 @@ The signed app is installed. The owner completed the main playback journey on 20
 Keep the stable bundle identifier `com.ramirocasanova.AudiobookPlayer` and the same Personal Team for weekly refreshes. If signing fails, diagnose it before changing identity or deleting the app. The refresh-preservation check is still pending on the real iPhone.
 
 A project verification skill has not been generated yet. The simulator journey above has been exercised; the commands and acceptance checks in this document remain the current verification workflow.
+
+
+## U1 mixed library ordering, 2026-12-11
+
+Books and folders share a saved presentation order at the root and in every folder. Long-press a row to drag it within the current location, or tap **Edit** and drag its reorder handle. Dropping beside a folder reorders siblings. Moving into folders remains the existing folder-button action until U2.
+
+Catalog version 5 stores typed book/folder references independently of the book, folder, and chapter arrays. Legacy array catalogs and versions 1–4 retain their previous folders-first presentation on upgrade. Reading does not rewrite the catalog. The next successful save writes version 5. New imports, folders, and moved books append to their destination. Rename and progress writes retain the saved order. Invalid or stale item lists are rejected. Atomic saves publish the new order only after persistence succeeds.
+
+Selected minimal checks passed from the U1 worktree:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --disable-sandbox --scratch-path .build/xcode
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+The core run passed 25 tests. Coverage includes legacy migration, mixed root and nested order, reopening after renaming/progress updates, appended items, rejected stale membership, failed persistence, and grouped-book chapter/audio preservation. The unsigned simulator compilation exited successfully. Xcode emitted a simulator placeholder operating-system-version diagnostic. No device build or UI automation was run.
+
+Owner acceptance remains unverified:
+
+1. Interleave several books and folders at the root, in a folder, and in a nested folder. Move items both up and down, including first and last positions.
+2. Cancel a drag. Confirm order and membership remain unchanged. Reorder beside a folder and confirm the book does not enter it.
+3. Relaunch and confirm all locations retain their order. Rename an item, play a book to update progress, and relaunch again.
+4. Import a book, create a folder, and move a book using the existing folder action. Confirm each appends at its destination.
+5. Open a grouped MP3 book and confirm chapter order, saved progress, and playback remain intact. Check audible continuity and lock-screen behavior on the phone.
+
+Version 5 catalogs require this app version or a later compatible version. An older build cannot read the new catalog format. Keep the same app identity and install updates in place.

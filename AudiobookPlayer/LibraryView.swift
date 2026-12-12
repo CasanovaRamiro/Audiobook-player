@@ -35,6 +35,7 @@ struct LibraryView: View {
             .toolbar {
                 if case .ready = library.catalog {
                     ToolbarItemGroup(placement: .topBarTrailing) {
+                        EditButton()
                         Button {
                             creatingFolder = true
                         } label: {
@@ -141,13 +142,7 @@ struct LibraryView: View {
                         .foregroundStyle(.red)
                 }
 
-                ForEach(catalog.folders.filter { $0.parentID == nil }) { folder in
-                    FolderRow(folder: folder) { renamingFolder = folder }
-                }
-
-                ForEach(catalog.books.filter { $0.folderID == nil }) { book in
-                    BookRow(book: book, show: show)
-                }
+                LibraryRows(library: library, folderID: nil, show: show, renamingFolder: $renamingFolder)
             }
         }
     }
@@ -255,18 +250,14 @@ private struct FolderView: View {
                 ContentUnavailableView("Empty folder", systemImage: "folder")
             } else {
                 List {
-                    ForEach(children) { child in
-                        FolderRow(folder: child) { renamingFolder = child }
-                    }
-                    ForEach(books) { book in
-                        BookRow(book: book, show: show)
-                    }
+                    LibraryRows(library: library, folderID: folderID, show: show, renamingFolder: $renamingFolder)
                 }
             }
         }
         .navigationTitle(folder?.name ?? "")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                EditButton()
                 Button {
                     creatingFolder = true
                 } label: {
@@ -276,6 +267,49 @@ private struct FolderView: View {
         }
         .sheet(isPresented: $creatingFolder) {
             NewFolderView(library: library, parentID: folderID)
+        }
+    }
+}
+
+private struct LibraryRows: View {
+    let library: LibraryStore
+    let folderID: UUID?
+    let show: (BookAction) -> Void
+    @Binding var renamingFolder: Folder?
+    @State private var issue: String?
+
+    var body: some View {
+        if case .ready(let catalog) = library.catalog {
+            let items = catalog.items(in: folderID)
+            ForEach(items, id: \.self) { item in
+                switch item {
+                case .folder(let id):
+                    if let folder = catalog.folders.first(where: { $0.id == id }) {
+                        FolderRow(folder: folder) { renamingFolder = folder }
+                    }
+                case .book(let id):
+                    if let book = catalog.books.first(where: { $0.id == id }) {
+                        BookRow(book: book, show: show)
+                    }
+                }
+            }
+            .onMove { indices, destination in
+                var reordered = items
+                reordered.move(fromOffsets: indices, toOffset: destination)
+                do {
+                    try library.reorderItems(reordered, in: folderID)
+                } catch {
+                    issue = error.localizedDescription
+                }
+            }
+            .alert("Could not reorder", isPresented: Binding(
+                get: { issue != nil },
+                set: { if !$0 { issue = nil } }
+            )) {
+                Button("OK", role: .cancel) { issue = nil }
+            } message: {
+                Text(issue ?? "")
+            }
         }
     }
 }

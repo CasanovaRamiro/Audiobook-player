@@ -432,7 +432,7 @@ struct LibraryStoreTests {
         }
         let savedCatalog = try Data(contentsOf: sandbox.catalog)
         let json = try #require(JSONSerialization.jsonObject(with: savedCatalog) as? [String: Any])
-        #expect(json["version"] as? Int == 4)
+        #expect(json["version"] as? Int == 5)
     }
 
     @Test func versionTwoCatalogRetainsMembershipAndProgressThroughNestedMoves() throws {
@@ -602,7 +602,10 @@ struct LibraryStoreTests {
         #expect(Set(chapters.map(\.audioFilePath)).count == 3)
         #expect(book.audioFilePath == chapters.first?.audioFilePath)
 
+        try store.createFolder(named: "Subfolder", in: folderID)
+        let subfolder = try #require(store.folders.last)
         try store.moveBook(for: book.id, to: folderID)
+        try store.reorderItems([.book(book.id), .folder(subfolder.id)], in: folderID)
         let renamed = try store.renameBook(for: book.id, to: "Edited Novel")
         try store.saveProgress(for: book.id, position: 45, duration: 120)
         for source in sources { try FileManager.default.removeItem(at: source) }
@@ -663,6 +666,102 @@ struct LibraryStoreTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: sandbox.audio.path).isEmpty)
         #expect(try Data(contentsOf: sources[0]) == Data("valid".utf8))
         #expect(try Data(contentsOf: sources[1]) == Data("rejected".utf8))
+    }
+
+    @Test func legacyOrderMigratesAndMixedLocationsSurviveReopening() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let booksJSON = try String(contentsOf: sandbox.catalog, encoding: .utf8)
+        let parent = UUID()
+        let child = UUID()
+        let nested = UUID()
+        let legacy = Data("""
+        {"version":4,"books":\(booksJSON),"folders":[
+            {"id":"\(parent)","name":"Parent"},
+            {"id":"\(child)","name":"Child","parentID":"\(parent)"},
+            {"id":"\(nested)","name":"Nested","parentID":"\(child)"}
+        ]}
+        """.utf8)
+        try legacy.write(to: sandbox.catalog)
+        let store = LibraryStore(directory: sandbox.library)
+        let first = try #require(store.books.first)
+        let second = try #require(store.books.last)
+        let catalog = try #require({ () -> LibraryCatalog? in
+            guard case .ready(let catalog) = store.catalog else { return nil }
+            return catalog
+        }())
+        #expect(catalog.items(in: nil) == [.folder(parent), .book(first.id), .book(second.id)])
+        #expect(catalog.items(in: parent) == [.folder(child)])
+        #expect(try Data(contentsOf: sandbox.catalog) == legacy)
+
+        try store.reorderItems([.book(second.id), .folder(parent), .book(first.id)], in: nil)
+        #expect(store.books == [first, second])
+        try store.moveBook(for: first.id, to: parent)
+        try store.reorderItems([.book(first.id), .folder(child)], in: parent)
+        try store.moveBook(for: second.id, to: child)
+        try store.reorderItems([.book(second.id), .folder(nested)], in: child)
+        _ = try store.renameBook(for: first.id, to: "Renamed")
+        try store.renameFolder(for: child, to: "Renamed folder")
+        try store.saveProgress(for: second.id, position: 60, duration: 120)
+        try store.createFolder(named: "Appended", in: parent)
+        let appended = try #require(store.folders.last)
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        guard case .ready(let saved) = reopened.catalog else {
+            Issue.record("Expected the ordered catalog to reopen")
+            return
+        }
+        #expect(saved.items(in: nil) == [.folder(parent)])
+        #expect(saved.items(in: parent) == [.book(first.id), .folder(child), .folder(appended.id)])
+        #expect(saved.items(in: child) == [.book(second.id), .folder(nested)])
+        #expect(reopened.books == store.books)
+        #expect(reopened.folders == store.folders)
+        #expect(reopened.books.first?.audioFilePath == first.audioFilePath)
+        #expect(reopened.books.first?.position == first.position)
+    }
+
+    @Test func invalidAndFailedReordersPreservePreviousCatalog() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        try store.createFolder(named: "Folder")
+        let folder = try #require(store.folders.first)
+        let first = try #require(store.books.first)
+        let second = try #require(store.books.last)
+        let original = try Data(contentsOf: sandbox.catalog)
+        let expected: [LibraryItemID] = [.book(first.id), .book(second.id), .folder(folder.id)]
+        #expect(throws: (any Error).self) {
+            try store.reorderItems([.book(first.id), .book(first.id), .folder(folder.id)], in: nil)
+        }
+        #expect(throws: (any Error).self) {
+            try store.reorderItems([.book(first.id)], in: folder.id)
+        }
+        #expect(throws: (any Error).self) {
+            try store.reorderItems([.book(first.id), .book(second.id)], in: nil)
+        }
+        #expect(try Data(contentsOf: sandbox.catalog) == original)
+
+        let backup = sandbox.library.appendingPathComponent("saved.json")
+        try FileManager.default.moveItem(at: sandbox.catalog, to: backup)
+        try FileManager.default.createDirectory(at: sandbox.catalog, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) {
+            try store.reorderItems(Array(expected.reversed()), in: nil)
+        }
+        guard case .ready(let current) = store.catalog else {
+            Issue.record("Failed reorder made the catalog unavailable")
+            return
+        }
+        #expect(current.items(in: nil) == expected)
+        #expect(try Data(contentsOf: backup) == original)
+        try FileManager.default.removeItem(at: sandbox.catalog)
+        try FileManager.default.moveItem(at: backup, to: sandbox.catalog)
+        guard case .ready(let restored) = LibraryStore(directory: sandbox.library).catalog else {
+            Issue.record("Expected the previous durable order to reopen")
+            return
+        }
+        #expect(restored.items(in: nil) == expected)
     }
 
     private struct RejectedAudio: Error {}
