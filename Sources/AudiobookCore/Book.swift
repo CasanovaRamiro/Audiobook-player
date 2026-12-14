@@ -23,6 +23,27 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
+    public struct ListeningHistoryEntry: Codable, Identifiable, Equatable, Sendable {
+        public enum Kind: String, Codable, Sendable {
+            case sessionStarted
+            case sessionStopped
+            case sleepTimerStopped
+            case beforeJump
+        }
+
+        public let id: UUID
+        public let timestamp: Date
+        public let position: TimeInterval
+        public let kind: Kind
+
+        public init(position: TimeInterval, kind: Kind, timestamp: Date = .now) {
+            id = UUID()
+            self.timestamp = timestamp
+            self.position = position
+            self.kind = kind
+        }
+    }
+
     public let id: UUID
     public internal(set) var title: String
     public internal(set) var author: String?
@@ -39,6 +60,7 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
     /// A saved list replaces the embedded chapters, even when the saved list is empty.
     public internal(set) var chapterMarkers: [ChapterMarker]?
     public internal(set) var chapterDrafts: [ChapterSuggestion]?
+    public internal(set) var listeningHistory: [ListeningHistoryEntry]?
 
     public var metadata: BookMetadata {
         BookMetadata(title: title, author: author, narrator: narrator, series: series, description: description)

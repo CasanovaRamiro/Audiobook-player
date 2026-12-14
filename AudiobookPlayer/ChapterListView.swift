@@ -41,7 +41,7 @@ struct ChapterListView: View {
                     ForEach(markers) { marker in
                         HStack {
                             Button {
-                                playback.seek(to: marker.start)
+                                playback.jump(to: marker.start, in: bookID)
                                 dismiss()
                             } label: {
                                 HStack {

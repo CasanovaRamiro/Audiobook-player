@@ -354,7 +354,8 @@ public final class LibraryStore {
         position: TimeInterval,
         duration: TimeInterval,
         pausedAt: Date? = nil,
-        updateLastPlayed: Bool = true
+        updateLastPlayed: Bool = true,
+        historyEntries: [Book.ListeningHistoryEntry] = []
     ) throws {
         guard case .ready(var library) = catalog,
               let index = library.books.firstIndex(where: { $0.id == id }) else {
@@ -364,6 +365,11 @@ public final class LibraryStore {
         library.books[index].position = PlaybackTime.clamp(position, duration: library.books[index].duration)
         if updateLastPlayed { library.books[index].lastPlayed = Date() }
         library.books[index].pausedAt = pausedAt
+        if !historyEntries.isEmpty {
+            let recent = library.books[index].listeningHistory ?? []
+            let updated = Array(historyEntries.reversed()) + recent
+            library.books[index].listeningHistory = Array(updated.prefix(100))
+        }
         try writeCatalog(library)
     }
 
