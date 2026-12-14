@@ -30,6 +30,28 @@ enum AudioImport {
         return duration
     }
 
+    static func embeddedChapters(at url: URL) async throws -> [Book.ChapterMarker] {
+        let asset = AVURLAsset(url: url)
+        let locales = (try? await asset.load(.availableChapterLocales)) ?? []
+        if !locales.isEmpty {
+            let languages = Locale.preferredLanguages + locales.map { $0.identifier(.bcp47) }
+            let groups = (try? await asset.loadChapterMetadataGroups(bestMatchingPreferredLanguages: languages)) ?? []
+            var markers: [Book.ChapterMarker] = []
+            for (index, group) in groups.enumerated() {
+                try Task.checkCancellation()
+                let start = group.timeRange.start.seconds
+                guard start.isFinite, start >= 0 else { continue }
+                let item = AVMetadataItem.metadataItems(from: group.items, filteredByIdentifier: .commonIdentifierTitle).first
+                let title = (try? await item?.load(.stringValue))?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                markers.append(.init(title: title.isEmpty ? "Chapter \(index + 1)" : title, start: start))
+            }
+            if !markers.isEmpty { return markers }
+        }
+        try Task.checkCancellation()
+        return try NeroChapterList.read(from: url)
+    }
+
     static func chapterDuration(of url: URL) async throws -> TimeInterval? {
         try await chapterAudio(at: url).range.duration.seconds
     }

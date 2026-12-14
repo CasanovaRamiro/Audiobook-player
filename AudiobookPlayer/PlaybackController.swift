@@ -227,6 +227,11 @@ final class PlaybackController {
         seekCurrentItem(to: position)
     }
 
+    func currentPosition() -> TimeInterval {
+        refreshPosition()
+        return position
+    }
+
     func renameBook(for id: UUID, to title: String) throws {
         let book = try library.renameBook(for: id, to: title)
         guard selection.book?.id == id else { return }

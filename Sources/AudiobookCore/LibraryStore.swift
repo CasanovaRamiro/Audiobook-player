@@ -280,6 +280,21 @@ public final class LibraryStore {
         try writeCatalog(library)
     }
 
+    public func saveChapterMarkers(_ markers: [Book.ChapterMarker], for id: UUID) throws {
+        guard case .ready(var library) = catalog,
+              let index = library.books.firstIndex(where: { $0.id == id }) else {
+            throw LibraryError.missingBook
+        }
+        let book = library.books[index]
+        guard book.chapters == nil,
+              Set(markers.map(\.id)).count == markers.count,
+              markers.allSatisfy({ !$0.title.isEmpty && $0.hasValidStart(duration: book.duration) }) else {
+            throw LibraryError.invalidChapterMarkers
+        }
+        library.books[index].chapterMarkers = markers.sorted { $0.start < $1.start }
+        try writeCatalog(library)
+    }
+
     public func saveProgress(for id: UUID, position: TimeInterval, duration: TimeInterval) throws {
         guard case .ready(var library) = catalog,
               let index = library.books.firstIndex(where: { $0.id == id }) else {
@@ -374,6 +389,7 @@ public final class LibraryStore {
         case invalidTitle
         case invalidChapterSelection
         case invalidChapterDuration
+        case invalidChapterMarkers
         case missingBook
         case notAFile
         case unreadableSource
@@ -389,6 +405,7 @@ public final class LibraryStore {
             case .invalidTitle: "Enter a title for this audiobook."
             case .invalidChapterSelection: "Choose at least two MP3 files to import as chapters."
             case .invalidChapterDuration: "Each MP3 chapter must have a known playback duration."
+            case .invalidChapterMarkers: "Enter a name and a start time within the audiobook."
             case .missingBook: "This audiobook is unavailable in the library."
             case .notAFile: "Choose an audio file from Files."
             case .unreadableSource: "The selected file could not be read. Try downloading it in Files first."
