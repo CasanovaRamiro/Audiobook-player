@@ -59,7 +59,7 @@ public struct LibraryCatalog: Codable, Sendable {
         guard books.allSatisfy({ book in
             guard let chapters = book.chapters else { return true }
             return version.rawValue >= Version.withChapters.rawValue
-                && chapters.count >= 2
+                && !chapters.isEmpty
                 && chapters.first?.audioFilePath == book.audioFilePath
                 && chapters.allSatisfy { PlaybackTime.knownDuration($0.duration) != nil }
                 && PlaybackTime.knownDuration(chapters.reduce(0) { $0 + $1.duration }) != nil

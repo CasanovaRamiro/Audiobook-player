@@ -14,6 +14,7 @@ struct LibraryView: View {
     @State private var choosingFile = false
     @State private var importMode: ImportMode = .single
     @State private var chapterSelection: ChapterSelection?
+    @State private var mp3Selection: MP3Selection?
     @State private var showingPlayer = false
     @State private var renamingFolder: Folder?
     @State private var listeningStatus: Book.ListeningStatus?
@@ -87,6 +88,9 @@ struct LibraryView: View {
                 NewFolderView(library: library, parentID: nil)
             }
         }
+        .sheet(item: $mp3Selection) { selection in
+            AddToBookView(source: .files(selection.file), library: library, playback: playback)
+        }
         .sheet(item: $chapterSelection) { selection in
             ChapterImportView(files: selection.files) { files, title in
                 Task {
@@ -111,7 +115,11 @@ struct LibraryView: View {
         switch importMode {
         case .single:
             guard let file = files.first else { return }
-            Task { await library.importBook(from: file, inspect: AudioImport.duration(of:)) }
+            if file.pathExtension.lowercased() == "mp3" {
+                mp3Selection = MP3Selection(file: file)
+            } else {
+                Task { await library.importBook(from: file, inspect: AudioImport.duration(of:)) }
+            }
         case .chapters:
             guard files.count >= 2 else {
                 library.reportImportFailure(InsufficientChapters())
@@ -188,6 +196,11 @@ private enum ImportMode {
 
 private struct InsufficientChapters: LocalizedError {
     var errorDescription: String? { "Choose at least two MP3 files to import as chapters." }
+}
+
+private struct MP3Selection: Identifiable {
+    let id = UUID()
+    let file: URL
 }
 
 private struct ChapterSelection: Identifiable {

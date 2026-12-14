@@ -3,7 +3,12 @@ import Foundation
 import SwiftUI
 
 struct AddToBookView: View {
-    let sourceID: UUID
+    enum Source {
+        case standalone(UUID)
+        case files(URL)
+    }
+
+    let source: Source
     let library: LibraryStore
     let playback: PlaybackController
 
@@ -13,6 +18,20 @@ struct AddToBookView: View {
     @State private var inspection: Inspection = .checking
     @State private var review: LibraryStore.AddToBookReview?
     @State private var issue: String?
+    @State private var classification: Classification = .completeBook
+    @State private var chapterDestination: ChapterDestination = .newBook
+    @State private var title = ""
+    @State private var importTask: Task<Void, Never>?
+
+    private enum Classification: String, CaseIterable {
+        case completeBook = "Complete book"
+        case chapter = "Chapter of a book"
+    }
+
+    private enum ChapterDestination: String, CaseIterable {
+        case newBook = "New grouped book"
+        case existingBook = "Existing grouped book"
+    }
 
     private enum Inspection {
         case checking
@@ -35,42 +54,76 @@ struct AddToBookView: View {
         return (0...chapters.count).contains(insertionIndex)
     }
 
+    private var file: URL? {
+        if case .files(let file) = source { return file }
+        return nil
+    }
+
+    private var isChoosingPlacement: Bool {
+        file == nil || (classification == .chapter && chapterDestination == .existingBook)
+    }
+
+    private var titleForSheet: String {
+        if review != nil { return file == nil ? "Review Move" : "Review Import" }
+        return file == nil ? "Add to Book" : "Import MP3"
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 if let review {
                     reviewSections(review)
-                } else if destinations.isEmpty {
-                    ContentUnavailableView(
-                        "No Grouped MP3 Books", systemImage: "books.vertical",
-                        description: Text("Import two or more MP3 files as chapters to create a destination.")
-                    )
                 } else {
-                    placementSection
-                }
-            }
-            .navigationTitle(review == nil ? "Add to Book" : "Review Move")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if let review {
-                        Button("Add Chapter", role: .destructive) { commit(review) }
-                    } else if !destinations.isEmpty {
-                        Button("Review", action: showReview)
-                            .disabled(!canReview)
+                    if let file { classificationSections(file) }
+                    if isChoosingPlacement {
+                        if destinations.isEmpty {
+                            ContentUnavailableView(
+                                "No Grouped MP3 Books", systemImage: "books.vertical",
+                                description: Text("Import MP3 audio as chapters to create a destination.")
+                            )
+                        } else {
+                            placementSection
+                        }
                     }
                 }
             }
-            .task(id: destinations.isEmpty) {
-                if !destinations.isEmpty { await inspectSource() }
+            .disabled(importTask != nil)
+            .navigationTitle(titleForSheet)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        importTask?.cancel()
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if importTask != nil {
+                        ProgressView()
+                    } else if let review {
+                        if file == nil {
+                            Button("Add Chapter", role: .destructive) { commit(review) }
+                        } else {
+                            Button("Import Chapter") { commit(review) }
+                        }
+                    } else if isChoosingPlacement {
+                        if !destinations.isEmpty {
+                            Button("Review", action: showReview)
+                                .disabled(!canReview)
+                        }
+                    } else if let file {
+                        Button("Import") { importNewBook(from: file) }
+                            .disabled(classification == .chapter && title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .task(id: isChoosingPlacement && !destinations.isEmpty) {
+                if isChoosingPlacement && !destinations.isEmpty { await inspectSource() }
             }
             .onChange(of: destinationID) {
                 insertionIndex = nil
             }
-            .alert("Add to Book", isPresented: Binding(
+            .alert(titleForSheet, isPresented: Binding(
                 get: { issue != nil },
                 set: { if !$0 { issue = nil } }
             )) {
@@ -79,10 +132,52 @@ struct AddToBookView: View {
                 Text(issue ?? "")
             }
         }
+        .interactiveDismissDisabled(importTask != nil)
+    }
+
+    @ViewBuilder
+    private func classificationSections(_ file: URL) -> some View {
+        Section {
+            Text(file.lastPathComponent)
+            Picker("Import as", selection: $classification) {
+                ForEach(Classification.allCases, id: \.self) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
+            .pickerStyle(.inline)
+        }
+
+        if classification == .chapter {
+            Section("Destination") {
+                Picker("Book", selection: $chapterDestination) {
+                    ForEach(ChapterDestination.allCases, id: \.self) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                .pickerStyle(.inline)
+                if chapterDestination == .newBook {
+                    TextField("Book title", text: $title)
+                }
+            }
+        }
+    }
+
+    private func importNewBook(from file: URL) {
+        let classification = classification
+        let title = title
+        Task {
+            switch classification {
+            case .completeBook:
+                await library.importBook(from: file, inspect: AudioImport.duration(of:))
+            case .chapter:
+                await library.importChapterBook(from: file, title: title, inspect: AudioImport.chapterDuration(of:))
+            }
+        }
+        dismiss()
     }
 
     private var placementSection: some View {
-        Section("Destination") {
+        Section("Chapter Placement") {
             Picker("Book", selection: $destinationID) {
                 Text("Choose a book").tag(nil as UUID?)
                 ForEach(destinations) { book in
@@ -116,18 +211,18 @@ struct AddToBookView: View {
     @ViewBuilder
     private func reviewSections(_ review: LibraryStore.AddToBookReview) -> some View {
         let chapters = review.updatedDestination.chapters ?? []
-        Section {
-            Text("The standalone MP3’s title and audio become the new chapter. The standalone entry and any favorite shortcut, other metadata, custom chapter markers, drafts, and listening history will be removed.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        if case .standalone(let source) = review.source {
+            Section {
+                Text("The standalone MP3’s title and audio become the new chapter. The standalone entry and any favorite shortcut, other metadata, custom chapter markers, drafts, and listening history will be removed.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            positionSection("Standalone MP3", book: source, after: "Entry removed")
         }
 
-        positionSection("Standalone MP3", book: review.source, after: "Entry removed")
         positionSection(
             "Destination", book: review.destination, after: audiobookTime(review.updatedDestination.position),
-            note: review.destination.lastPlayed == nil
-                ? "Uses the standalone MP3’s saved position in the new chapter."
-                : "Keeps the same place in the destination audio."
+            note: progressNote(for: review)
         )
 
         Section("Chapter Order") {
@@ -139,6 +234,14 @@ struct AddToBookView: View {
                 }
             }
             Button("Change Placement") { self.review = nil }
+        }
+    }
+
+    private func progressNote(for review: LibraryStore.AddToBookReview) -> String {
+        if review.destination.lastPlayed != nil { return "Keeps the same place in the destination audio." }
+        switch review.source {
+        case .standalone: return "Uses the standalone MP3’s saved position in the new chapter."
+        case .files: return "Starts at the beginning of the new chapter."
         }
     }
 
@@ -170,8 +273,19 @@ struct AddToBookView: View {
     private func inspectSource() async {
         inspection = .checking
         do {
-            guard let source = library.books.first(where: { $0.id == sourceID && $0.isStandaloneMP3 }),
-                  let duration = try await AudioImport.chapterDuration(of: library.audioURL(for: source)) else {
+            let audioURL: URL
+            switch source {
+            case .standalone(let id):
+                guard let book = library.books.first(where: { $0.id == id && $0.isStandaloneMP3 }) else {
+                    throw LibraryStore.AddToBookError.invalidSelection
+                }
+                audioURL = try library.audioURL(for: book)
+            case .files(let file):
+                audioURL = file
+            }
+            let scoped = audioURL.startAccessingSecurityScopedResource()
+            defer { if scoped { audioURL.stopAccessingSecurityScopedResource() } }
+            guard let duration = try await AudioImport.chapterDuration(of: audioURL) else {
                 throw LibraryStore.AddToBookError.invalidSelection
             }
             try Task.checkCancellation()
@@ -185,10 +299,18 @@ struct AddToBookView: View {
     private func showReview() {
         guard case .ready(let duration) = inspection, let destinationID, let insertionIndex else { return }
         do {
-            review = try library.reviewAddToBook(
-                sourceID: sourceID, destinationID: destinationID,
-                insertionIndex: insertionIndex, chapterDuration: duration
-            )
+            switch source {
+            case .standalone(let id):
+                review = try library.reviewAddToBook(
+                    sourceID: id, destinationID: destinationID,
+                    insertionIndex: insertionIndex, chapterDuration: duration
+                )
+            case .files(let file):
+                review = try library.reviewChapterImport(
+                    from: file, destinationID: destinationID,
+                    insertionIndex: insertionIndex, chapterDuration: duration
+                )
+            }
         } catch {
             review = nil
             issue = error.localizedDescription
@@ -196,19 +318,38 @@ struct AddToBookView: View {
     }
 
     private func commit(_ review: LibraryStore.AddToBookReview) {
-        do {
-            try playback.addToBook(review)
-            dismiss()
-        } catch LibraryStore.AddToBookError.staleReview {
+        switch review.source {
+        case .standalone:
+            do {
+                try playback.addToBook(review)
+                dismiss()
+            } catch {
+                handleCommitError(error, review: review)
+            }
+        case .files:
+            importTask = Task {
+                defer { importTask = nil }
+                do {
+                    try await playback.importChapter(review)
+                    dismiss()
+                } catch {
+                    if !Task.isCancelled { handleCommitError(error, review: review) }
+                }
+            }
+        }
+    }
+
+    private func handleCommitError(_ error: Error, review: LibraryStore.AddToBookReview) {
+        if case LibraryStore.AddToBookError.staleReview = error {
             if destination?.chapters == review.destination.chapters {
                 showReview()
-                if self.review != nil { issue = LibraryStore.AddToBookError.staleReview.localizedDescription }
+                if self.review != nil { issue = error.localizedDescription }
             } else {
                 self.review = nil
                 insertionIndex = nil
                 issue = "The destination changed. Choose a position in the updated chapter order."
             }
-        } catch {
+        } else {
             issue = error.localizedDescription
         }
     }

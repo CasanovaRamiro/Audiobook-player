@@ -2,6 +2,10 @@
 
 ## Confirmed requirements
 
+- When importing one MP3 from Files, default to **Complete book** and keep the standalone import behavior. **Chapter of a book** can start a grouped MP3 book or add to an existing grouped MP3 book.
+- For an existing group, choose the chapter position and review the chapter order and saved progress before confirming. Apply the same placement and progress rules as **Add to Book**. Canceling or a failed import leaves the library unchanged.
+- Keep the existing M4B and multiple-MP3 import flows. Use **Add to Book** for standalone MP3s already in the library.
+
 - Show the audio time remaining in the player for the whole book and for the current chapter when its end is known. Support single-file chapter markers and grouped audio files. Update the estimates after seeks and chapter changes, and hide each estimate when its end is unknown.
 - Show embedded covers in the library and player for existing and newly imported audiobooks. Covers work offline.
 - Use the same book icon in both places when embedded artwork is missing or unreadable.
@@ -95,6 +99,8 @@
 - Preview the external metadata prompt before copying it. Parse and review the response offline, and let the owner choose which fields to apply.
 
 ## Assumptions
+
+- A group started with one MP3 uses a title entered during import and appears at the library root, consistent with the multiple-MP3 flow.
 
 - Place remaining time below the timeline labels and let the estimates stack when space is tight. Show the estimates for the preview position during scrubbing.
 

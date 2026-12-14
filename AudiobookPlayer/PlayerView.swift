@@ -162,7 +162,7 @@ struct PlayerView: View {
                         MoveBookView(bookID: book.id, library: library)
                     }
                 case .addToBook(let sourceID):
-                    AddToBookView(sourceID: sourceID, library: library, playback: playback)
+                    AddToBookView(source: .standalone(sourceID), library: library, playback: playback)
                 case .chapters:
                     if let book = currentBook {
                         ChapterListView(bookID: book.id, embeddedMarkers: embeddedChapters?.markers ?? [],

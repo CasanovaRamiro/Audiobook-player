@@ -85,7 +85,7 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
     }
 
     public var isGroupedMP3: Bool {
-        guard let chapters, chapters.count >= 2 else { return false }
+        guard let chapters, !chapters.isEmpty else { return false }
         return chapters.allSatisfy { $0.audioFilePath.lowercased().hasSuffix(".mp3") }
     }
 
