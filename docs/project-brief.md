@@ -2,6 +2,8 @@
 
 ## Confirmed requirements
 
+- Show the audio time remaining in the player for the whole book and for the current chapter when its end is known. Support single-file chapter markers and grouped audio files. Update the estimates after seeks and chapter changes, and hide each estimate when its end is unknown.
+
 - In the Chapters list for a single-file audiobook, preview and copy a prompt that asks an external AI tool for chapter names, recording-specific start times, and sources. Include the known title, narrator, edition, and duration. Ask for unknown starts to be left blank.
 - Paste and edit chapter suggestions offline. Apply only chapters with verified start times. Keep untimed chapters as drafts. Preserve existing markers unless the owner explicitly chooses to replace them.
 
@@ -73,6 +75,8 @@
 - Preview the external metadata prompt before copying it. Parse and review the response offline, and let the owner choose which fields to apply.
 
 ## Assumptions
+
+- Place remaining time below the timeline labels and let the estimates stack when space is tight. Show the estimates for the preview position during scrubbing.
 
 - The metadata response is one JSON object. An omitted, null, or blank value appears as “No suggestion.” Filling an empty field starts selected. Replacing an entered value requires selecting it in the preview.
 - Applying suggestions updates the current draft. Save writes it to the catalog. Clearing an optional field is a manual edit, and the title remains required.
