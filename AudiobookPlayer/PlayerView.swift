@@ -36,7 +36,7 @@ struct PlayerView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     if let book {
-                        bookHeading(book.title)
+                        bookHeading(book)
                     }
 
                     switch playback.selection {
@@ -193,15 +193,10 @@ struct PlayerView: View {
         }
     }
 
-    private func bookHeading(_ title: String) -> some View {
+    private func bookHeading(_ book: Book) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: "book.closed")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.tint)
-                .frame(width: 48, height: 48)
-                .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityHidden(true)
-            Text(title)
+            BookCoverView(book: book, library: library, size: 112)
+            Text(book.title)
                 .font(.largeTitle.bold())
                 .accessibilityAddTraits(.isHeader)
         }

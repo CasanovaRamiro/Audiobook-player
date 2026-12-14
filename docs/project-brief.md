@@ -3,6 +3,8 @@
 ## Confirmed requirements
 
 - Show the audio time remaining in the player for the whole book and for the current chapter when its end is known. Support single-file chapter markers and grouped audio files. Update the estimates after seeks and chapter changes, and hide each estimate when its end is unknown.
+- Show embedded covers in the library and player for existing and newly imported audiobooks. Covers work offline.
+- Use the same book icon in both places when embedded artwork is missing or unreadable.
 
 - In the Chapters list for a single-file audiobook, preview and copy a prompt that asks an external AI tool for chapter names, recording-specific start times, and sources. Include the known title, narrator, edition, and duration. Ask for unknown starts to be left blank.
 - Paste and edit chapter suggestions offline. Apply only chapters with verified start times. Keep untimed chapters as drafts. Preserve existing markers unless the owner explicitly chooses to replace them.
@@ -107,6 +109,7 @@
 
 ## Unresolved decisions
 
+- Confirm the draft rule for grouped audiobook covers. The app proposes using the first readable cover in playback order.
 - The owner's imported M4B plays successfully on the iPhone. Broader codec, metadata, and protection compatibility remain untested. File acquisition needs no further investigation.
 - Does "close the app" mean backgrounding, explicitly swiping it away, or both? Background playback and restoring progress after termination are separate acceptance checks.
 - If deletion is added, does it remove only the app's copy? That behavior has been recommended but not explicitly confirmed.
