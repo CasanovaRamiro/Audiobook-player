@@ -31,6 +31,7 @@ struct PlayerView: View {
     var body: some View {
         let book = currentBook
         let markers = book.flatMap(chapterMarkers)
+        let embeddedMarkers = embeddedChapters?.bookID == book?.id ? embeddedChapters?.markers ?? [] : []
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
@@ -56,7 +57,7 @@ struct PlayerView: View {
                                 }
                                 .accessibilityElement(children: .combine)
                             }
-                            progress(markers: markers ?? [])
+                            progress(markers: markers ?? [], embeddedMarkers: embeddedMarkers)
                             if book.chapters == nil {
                                 if markers != nil {
                                     Button {
@@ -74,8 +75,7 @@ struct PlayerView: View {
                             primaryControls
                             longerSkips
                         }
-                        sleepTimerControls(embeddedMarkers: embeddedChapters?.bookID == book.id
-                                           ? embeddedChapters?.markers ?? [] : [])
+                        sleepTimerControls(embeddedMarkers: embeddedMarkers)
                         if let issue = playback.issue {
                             Text(issue)
                                 .foregroundStyle(.red)
@@ -276,8 +276,11 @@ struct PlayerView: View {
             .accessibilityValue(time)
     }
 
-    private func progress(markers: [Book.ChapterMarker]) -> some View {
+    private func progress(markers: [Book.ChapterMarker], embeddedMarkers: [Book.ChapterMarker]) -> some View {
         let position = scrubPreview ?? playback.position
+        let remaining = playback.remainingTime(at: position, embeddedMarkers: embeddedMarkers)
+        let bookTime = remaining.book.map { Text("\(audiobookTime($0.rounded(.up))) left in book") }
+        let chapterTime = remaining.chapter.map { Text("\(audiobookTime($0.rounded(.up))) left in chapter") }
         return VStack(spacing: 0) {
             if let duration = playback.duration {
                 seekBar(position: position, duration: duration, markers: markers)
@@ -292,6 +295,24 @@ struct PlayerView: View {
             .font(.subheadline.monospacedDigit())
             .foregroundStyle(.secondary)
             .accessibilityHidden(playback.duration != nil)
+
+            if bookTime != nil || chapterTime != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        bookTime
+                        if bookTime != nil && chapterTime != nil { Spacer(minLength: 0) }
+                        chapterTime
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        bookTime
+                        chapterTime
+                    }
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 6)
+            }
         }
     }
 

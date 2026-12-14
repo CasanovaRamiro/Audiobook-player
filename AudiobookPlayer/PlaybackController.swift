@@ -217,12 +217,12 @@ final class PlaybackController {
     }
 
     func canStartChapterSleepTimer(embeddedMarkers: [Book.ChapterMarker]) -> Bool {
-        chapterEnd(at: position, embeddedMarkers: embeddedMarkers) != nil
+        futureChapterEnd(at: position, embeddedMarkers: embeddedMarkers) != nil
     }
 
     func startChapterSleepTimer(embeddedMarkers: [Book.ChapterMarker]) {
         refreshPosition()
-        guard let end = chapterEnd(at: position, embeddedMarkers: embeddedMarkers) else { return }
+        guard let end = futureChapterEnd(at: position, embeddedMarkers: embeddedMarkers) else { return }
         cancelSleepTimer()
         setChapterSleepTimer(end: end, embeddedMarkers: embeddedMarkers)
     }
@@ -262,21 +262,36 @@ final class PlaybackController {
         cancelSleepTimer()
     }
 
+    func remainingTime(at position: TimeInterval, embeddedMarkers: [Book.ChapterMarker])
+        -> (book: TimeInterval?, chapter: TimeInterval?) {
+        let bookEnd = PlaybackTime.knownDuration(duration)
+        let chapterBoundary = chapterEnd(at: position, embeddedMarkers: embeddedMarkers)
+        return (
+            book: bookEnd.map { max(0, $0 - position) },
+            chapter: chapterBoundary.map { max(0, min($0, bookEnd ?? $0) - position) }
+        )
+    }
+
+    private func futureChapterEnd(at position: TimeInterval, embeddedMarkers: [Book.ChapterMarker]) -> TimeInterval? {
+        if let duration, position >= duration { return nil }
+        guard let end = chapterEnd(at: position, embeddedMarkers: embeddedMarkers), end > position else { return nil }
+        return end
+    }
+
     private func chapterEnd(at position: TimeInterval, embeddedMarkers: [Book.ChapterMarker]) -> TimeInterval? {
         guard case let .ready(selectedBook) = selection else { return nil }
-        if let duration, position >= duration { return nil }
         let book = library.books.first { $0.id == selectedBook.id } ?? selectedBook
         if let chapters = book.chapters, let chapter = book.chapter(at: position) {
             let end = chapters.prefix(chapter.index + 1).reduce(0) { $0 + $1.duration }
             let boundary = chapter.index == chapters.count - 1 ? duration ?? end : end
-            return boundary.isFinite && boundary > position ? boundary : nil
+            return PlaybackTime.knownDuration(boundary)
         }
 
         let starts = book.resolvedChapterMarkers(embedded: embeddedMarkers, duration: duration)
             .filter { $0.hasValidStart(duration: duration) }
             .map(\.start)
         guard starts.contains(where: { $0 <= position }) else { return nil }
-        return starts.filter { $0 > position }.min() ?? duration
+        return starts.filter { $0 > position }.min() ?? PlaybackTime.knownDuration(duration)
     }
 
     private func setChapterSleepTimer(end: TimeInterval, embeddedMarkers: [Book.ChapterMarker]) {
@@ -297,7 +312,7 @@ final class PlaybackController {
 
     private func retargetChapterSleepTimer(at position: TimeInterval) {
         guard case .endOfChapter(_, let embeddedMarkers) = sleepTimer else { return }
-        guard let end = chapterEnd(at: position, embeddedMarkers: embeddedMarkers) else {
+        guard let end = futureChapterEnd(at: position, embeddedMarkers: embeddedMarkers) else {
             cancelSleepTimer()
             return
         }
