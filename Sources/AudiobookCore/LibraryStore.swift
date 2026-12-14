@@ -16,12 +16,17 @@ public final class LibraryStore {
     }
 
     public struct AddToBookReview {
-        public let source: Book
+        public enum Source {
+            case standalone(Book)
+            case files(URL, audioID: UUID)
+        }
+
+        public let source: Source
         public let destination: Book
         public let updatedDestination: Book
         public let insertionIndex: Int
 
-        fileprivate init(source: Book, destination: Book, updatedDestination: Book, insertionIndex: Int) {
+        fileprivate init(source: Source, destination: Book, updatedDestination: Book, insertionIndex: Int) {
             self.source = source
             self.destination = destination
             self.updatedDestination = updatedDestination
@@ -31,12 +36,16 @@ public final class LibraryStore {
 
     public enum AddToBookError: LocalizedError {
         case invalidSelection
+        case importInProgress
+        case sourceChanged
         case missingAudio
         case staleReview
 
         public var errorDescription: String? {
             switch self {
             case .invalidSelection: "Choose a standalone MP3, a grouped MP3 book, and a place in its chapter order."
+            case .importInProgress: "Wait for the current import to finish."
+            case .sourceChanged: "The selected MP3 changed. Choose it again in Files."
             case .missingAudio: "A saved audio file is missing."
             case .staleReview: "The audiobooks changed. Review the updated details before adding the chapter."
             }
@@ -119,10 +128,27 @@ public final class LibraryStore {
         title: String,
         inspect: @Sendable (URL) async throws -> TimeInterval?
     ) async {
+        await importChapterBook(from: sources, title: title, minimumCount: 2, inspect: inspect)
+    }
+
+    public func importChapterBook(
+        from source: URL,
+        title: String,
+        inspect: @Sendable (URL) async throws -> TimeInterval?
+    ) async {
+        await importChapterBook(from: [source], title: title, minimumCount: 1, inspect: inspect)
+    }
+
+    private func importChapterBook(
+        from sources: [URL],
+        title: String,
+        minimumCount: Int,
+        inspect: @Sendable (URL) async throws -> TimeInterval?
+    ) async {
         await importBook { destinations in
             let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { throw LibraryError.invalidTitle }
-            guard sources.count >= 2, sources.allSatisfy({ $0.pathExtension.lowercased() == "mp3" }) else {
+            guard sources.count >= minimumCount, sources.allSatisfy({ $0.pathExtension.lowercased() == "mp3" }) else {
                 throw LibraryError.invalidChapterSelection
             }
 
@@ -153,32 +179,36 @@ public final class LibraryStore {
     }
 
     private func importBook(_ build: (inout [URL]) async throws -> Book) async {
-        if case .importing = importState { return }
-        guard case .ready = catalog else { return }
-        importState = .importing
-
-        var destinations: [URL] = []
-        var saved = false
-        defer {
-            if !saved {
-                for destination in destinations { try? FileManager.default.removeItem(at: destination) }
-            }
-        }
-
-        do {
+        _ = try? await performImport { destinations in
             let book = try await build(&destinations)
             try Task.checkCancellation()
             guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
             library.books.append(book)
             library.order.append(.book(book.id))
             try writeCatalog(library)
-            saved = true
-            importState = .idle
-        } catch is CancellationError {
-            importState = .idle
-        } catch {
-            importState = .failed(error.localizedDescription)
         }
+    }
+
+    private func performImport<Result>(_ operation: (inout [URL]) async throws -> Result) async throws -> Result {
+        if case .importing = importState { throw AddToBookError.importInProgress }
+        guard case .ready = catalog else { throw LibraryError.unavailableCatalog }
+        importState = .importing
+
+        var destinations: [URL] = []
+        do {
+            let result = try await operation(&destinations)
+            importState = .idle
+            return result
+        } catch {
+            for destination in destinations { try? FileManager.default.removeItem(at: destination) }
+            importState = error is CancellationError ? .idle : .failed(error.localizedDescription)
+            throw error
+        }
+    }
+
+    private func importedAudioPath(from source: URL, id: UUID) -> String {
+        let fileName = source.pathExtension.isEmpty ? id.uuidString : id.uuidString + "." + source.pathExtension
+        return "Audio/" + fileName
     }
 
     private func importAudio(
@@ -188,16 +218,14 @@ public final class LibraryStore {
         inspect: @Sendable (URL) async throws -> TimeInterval?
     ) async throws -> (path: String, duration: TimeInterval?) {
         try Task.checkCancellation()
-        let fileName = source.pathExtension.isEmpty
-            ? id.uuidString
-            : id.uuidString + "." + source.pathExtension
-        let destination = audioDirectory.appendingPathComponent(fileName)
+        let path = importedAudioPath(from: source, id: id)
+        let destination = try audioURL(for: path)
         destinations.append(destination)
         try await Self.copyAudio(from: source, to: destination)
         try Task.checkCancellation()
         let duration = try await inspect(destination)
         try Task.checkCancellation()
-        return ("Audio/" + fileName, PlaybackTime.knownDuration(duration))
+        return (path, PlaybackTime.knownDuration(duration))
     }
 
     public func reportImportFailure(_ error: Error) {
@@ -289,12 +317,46 @@ public final class LibraryStore {
         insertionIndex: Int,
         chapterDuration: TimeInterval
     ) throws -> AddToBookReview {
-        guard let source = books.first(where: { $0.id == sourceID }), source.isStandaloneMP3,
-              let destination = books.first(where: { $0.id == destinationID }), destination.isGroupedMP3,
+        guard let source = books.first(where: { $0.id == sourceID }), source.isStandaloneMP3 else {
+            throw AddToBookError.invalidSelection
+        }
+        return try reviewPlacement(
+            source: .standalone(source),
+            chapter: .init(title: source.title, audioFilePath: source.audioFilePath, duration: chapterDuration),
+            destinationID: destinationID,
+            insertionIndex: insertionIndex
+        )
+    }
+
+    public func reviewChapterImport(
+        from file: URL,
+        destinationID: UUID,
+        insertionIndex: Int,
+        chapterDuration: TimeInterval
+    ) throws -> AddToBookReview {
+        guard file.pathExtension.lowercased() == "mp3" else { throw AddToBookError.invalidSelection }
+        let audioID = UUID()
+        return try reviewPlacement(
+            source: .files(file, audioID: audioID),
+            chapter: .init(title: file.deletingPathExtension().lastPathComponent,
+                           audioFilePath: importedAudioPath(from: file, id: audioID), duration: chapterDuration),
+            destinationID: destinationID,
+            insertionIndex: insertionIndex
+        )
+    }
+
+    private func reviewPlacement(
+        source: AddToBookReview.Source,
+        chapter: Book.Chapter,
+        destinationID: UUID,
+        insertionIndex: Int
+    ) throws -> AddToBookReview {
+        guard let destination = books.first(where: { $0.id == destinationID }), destination.isGroupedMP3,
               let chapters = destination.chapters, (0...chapters.count).contains(insertionIndex) else {
             throw AddToBookError.invalidSelection
         }
 
+        let chapterDuration = chapter.duration
         let oldDuration = chapters.reduce(0) { $0 + $1.duration }
         guard PlaybackTime.knownDuration(chapterDuration) != nil,
               let duration = PlaybackTime.knownDuration(oldDuration + chapterDuration) else {
@@ -310,18 +372,18 @@ public final class LibraryStore {
         }
 
         var updatedChapters = chapters
-        updatedChapters.insert(
-            .init(title: source.title, audioFilePath: source.audioFilePath, duration: chapterDuration),
-            at: insertionIndex
-        )
+        updatedChapters.insert(chapter, at: insertionIndex)
         var updatedDestination = destination
         updatedDestination.chapters = updatedChapters
         updatedDestination.audioFilePath = updatedChapters[0].audioFilePath
         updatedDestination.duration = duration
         if destination.lastPlayed == nil {
-            updatedDestination.position = insertionStart + PlaybackTime.clamp(source.position, duration: chapterDuration)
-            updatedDestination.lastPlayed = source.lastPlayed
-            updatedDestination.pausedAt = source.pausedAt
+            updatedDestination.position = insertionStart
+            if case .standalone(let book) = source {
+                updatedDestination.position += PlaybackTime.clamp(book.position, duration: chapterDuration)
+                updatedDestination.lastPlayed = book.lastPlayed
+                updatedDestination.pausedAt = book.pausedAt
+            }
         } else {
             updatedDestination.position = remap(destination.position)
         }
@@ -335,25 +397,46 @@ public final class LibraryStore {
     }
 
     public func addToBook(_ review: AddToBookReview) throws -> Book {
+        guard case .standalone(let source) = review.source else { throw AddToBookError.invalidSelection }
         guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
-        guard let sourceIndex = library.books.firstIndex(where: { $0.id == review.source.id }),
-              let destinationIndex = library.books.firstIndex(where: { $0.id == review.destination.id }),
-              library.books[sourceIndex] == review.source,
-              library.books[destinationIndex] == review.destination else {
-            throw AddToBookError.staleReview
+        guard let sourceIndex = library.books.firstIndex(of: source) else { throw AddToBookError.staleReview }
+        try applyPlacement(review, to: &library)
+        library.books.remove(at: sourceIndex)
+        library.order.removeAll { $0 == .book(source.id) }
+        library.favoriteBookIDs.removeAll { $0 == source.id }
+        try writeCatalog(library)
+        return review.updatedDestination
+    }
+
+    public func importChapter(
+        _ review: AddToBookReview,
+        inspect: @Sendable (URL) async throws -> TimeInterval?,
+        validatePlayback: () throws -> Void
+    ) async throws -> Book {
+        guard case let .files(file, audioID) = review.source,
+              let chapter = review.updatedDestination.chapters?[review.insertionIndex] else {
+            throw AddToBookError.invalidSelection
         }
 
+        return try await performImport { destinations in
+            guard books.contains(review.destination) else { throw AddToBookError.staleReview }
+            let audio = try await importAudio(from: file, id: audioID, destinations: &destinations, inspect: inspect)
+            guard audio.duration == chapter.duration else { throw AddToBookError.sourceChanged }
+            try validatePlayback()
+            guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+            try applyPlacement(review, to: &library)
+            try writeCatalog(library)
+            return review.updatedDestination
+        }
+    }
+
+    private func applyPlacement(_ review: AddToBookReview, to library: inout LibraryCatalog) throws {
+        guard let index = library.books.firstIndex(of: review.destination) else { throw AddToBookError.staleReview }
         let urls = try audioURLs(for: review.updatedDestination)
         guard urls.allSatisfy({ (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }) else {
             throw AddToBookError.missingAudio
         }
-
-        library.books[destinationIndex] = review.updatedDestination
-        library.books.remove(at: sourceIndex)
-        library.order.removeAll { $0 == .book(review.source.id) }
-        library.favoriteBookIDs.removeAll { $0 == review.source.id }
-        try writeCatalog(library)
-        return review.updatedDestination
+        library.books[index] = review.updatedDestination
     }
 
     public func reorderItems(_ items: [LibraryItemID], in folderID: UUID?) throws {

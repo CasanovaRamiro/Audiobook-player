@@ -1085,7 +1085,11 @@ struct LibraryStoreTests {
         #expect(middle.updatedDestination.listeningHistory?.map(\.position) == [58, 48, 0])
         let review = try store.reviewAddToBook(sourceID: source.id, destinationID: destination.id,
                                               insertionIndex: 0, chapterDuration: 18)
-        #expect(review.source.position == 12)
+        guard case .standalone(let reviewedSource) = review.source else {
+            Issue.record("Expected the review to carry the standalone MP3")
+            return
+        }
+        #expect(reviewedSource.position == 12)
         #expect(review.destination.position == 0)
         #expect(review.updatedDestination.position == 18)
         #expect(review.updatedDestination.chapters?.map(\.title) == ["Standalone", "First", "Second"])
@@ -1127,13 +1131,14 @@ struct LibraryStoreTests {
 
         let pause = Date(timeIntervalSince1970: 1_800_000_000)
         try store.saveProgress(for: source.id, position: 12, duration: 18, pausedAt: pause)
+        let storeSource = try #require(store.books.first { $0.id == source.id })
         let review = try store.reviewAddToBook(sourceID: source.id, destinationID: destination.id,
                                               insertionIndex: 1, chapterDuration: 18)
         #expect(review.destination.position == 55)
         #expect(review.updatedDestination.chapters?.map(\.title) == ["First", "Standalone", "Second"])
         let added = try store.addToBook(review)
         #expect(added.position == 42)
-        #expect(added.lastPlayed == review.source.lastPlayed)
+        #expect(added.lastPlayed == storeSource.lastPlayed)
         #expect(added.pausedAt == pause)
         #expect(added.chapter(at: added.position)?.index == 1)
         #expect(added.chapter(at: added.position)?.position == 12)
@@ -1180,6 +1185,73 @@ struct LibraryStoreTests {
         #expect(added.position == 70)
         #expect(added.chapters?.map(\.title) == ["First", "Second", "Standalone"])
         #expect(LibraryStore(directory: sandbox.library).books == [added])
+    }
+
+    @Test func singleChapterGroupReopensAndAcceptsAChapterFromFiles() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let first = sandbox.directory.appendingPathComponent("Chapter 1.MP3")
+        let second = sandbox.directory.appendingPathComponent("Prologue.mp3")
+        try Data("First".utf8).write(to: first)
+        try Data("Prologue".utf8).write(to: second)
+
+        let store = LibraryStore(directory: sandbox.library)
+        await store.importChapterBook(from: first, title: "  Novel  ") { _ in 30 }
+        let firstImport = try #require(store.books.first)
+        let reopened = LibraryStore(directory: sandbox.library)
+        let destination = try #require(reopened.books.first)
+        #expect(destination == firstImport)
+        #expect(destination.isGroupedMP3)
+        #expect(!destination.isStandaloneMP3)
+        #expect(destination.title == "Novel")
+        #expect(destination.chapters?.map(\.title) == ["Chapter 1"])
+
+        let neverPlayed = try reopened.reviewChapterImport(
+            from: second, destinationID: destination.id, insertionIndex: 1, chapterDuration: 10
+        )
+        #expect(neverPlayed.updatedDestination.position == 30)
+        let history = Book.ListeningHistoryEntry(position: 4, kind: .sessionStarted)
+        try reopened.saveProgress(for: destination.id, position: 12, duration: 30, historyEntries: [history])
+        let beforeReview = try Data(contentsOf: sandbox.catalog)
+        let review = try reopened.reviewChapterImport(
+            from: second, destinationID: destination.id, insertionIndex: 0, chapterDuration: 10
+        )
+        #expect(review.updatedDestination.position == 22)
+        #expect(try Data(contentsOf: sandbox.catalog) == beforeReview)
+
+        let added = try await reopened.importChapter(review, inspect: { _ in 10 }, validatePlayback: {})
+        #expect(added.id == destination.id)
+        #expect(added.position == 22)
+        #expect(added.chapters?.map(\.title) == ["Prologue", "Chapter 1"])
+        #expect(added.listeningHistory?.map(\.position) == [14])
+        #expect(LibraryStore(directory: sandbox.library).books == [added])
+        #expect(try Data(contentsOf: reopened.audioURL(for: added)) == Data("Prologue".utf8))
+    }
+
+    @Test(arguments: [false, true])
+    func interruptedChapterInsertionLeavesCatalogAndAudioUnchanged(_ cancelled: Bool) async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let (store, _, destination) = try await makeAddToBookLibrary(in: sandbox)
+        let file = sandbox.directory.appendingPathComponent("New Chapter.mp3")
+        try Data("New".utf8).write(to: file)
+        let beforeBooks = store.books
+        let beforeCatalog = try Data(contentsOf: sandbox.catalog)
+        let beforeAudio = try FileManager.default.contentsOfDirectory(atPath: sandbox.audio.path)
+        let review = try store.reviewChapterImport(
+            from: file, destinationID: destination.id, insertionIndex: 1, chapterDuration: 10
+        )
+
+        await #expect(throws: (any Error).self) {
+            try await store.importChapter(review, inspect: { _ in
+                if cancelled { throw CancellationError() }
+                return 11
+            }, validatePlayback: {})
+        }
+        #expect(store.books == beforeBooks)
+        #expect(try Data(contentsOf: sandbox.catalog) == beforeCatalog)
+        #expect(try Set(FileManager.default.contentsOfDirectory(atPath: sandbox.audio.path)) == Set(beforeAudio))
+        #expect(try Data(contentsOf: file) == Data("New".utf8))
     }
 
     private func makeAddToBookLibrary(in sandbox: Sandbox) async throws -> (

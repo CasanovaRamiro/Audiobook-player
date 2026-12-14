@@ -144,10 +144,27 @@ final class PlaybackController {
     }
 
     func addToBook(_ review: LibraryStore.AddToBookReview) throws {
-        try requirePausedForAddToBook(review.source.id)
+        guard case .standalone(let source) = review.source else { throw LibraryStore.AddToBookError.invalidSelection }
+        try requirePausedForAddToBook(source.id)
         let destination = try library.addToBook(review)
-        unsavedHistory[review.source.id] = nil
+        unsavedHistory[source.id] = nil
         load(destination, startPlaying: false)
+    }
+
+    func importChapter(_ review: LibraryStore.AddToBookReview) async throws {
+        let destinationID = review.destination.id
+        let destination = try await library.importChapter(review, inspect: AudioImport.chapterDuration(of:)) {
+            if selection.book?.id == destinationID, isPlaying || pendingSeek != nil || playbackSession != nil {
+                throw ChapterImportPlaybackError()
+            }
+        }
+        if selection.book?.id == destinationID {
+            load(destination, startPlaying: false)
+        }
+    }
+
+    private struct ChapterImportPlaybackError: LocalizedError {
+        var errorDescription: String? { "Pause the destination book and try again." }
     }
 
     private struct AddToBookPlaybackError: LocalizedError {
@@ -168,7 +185,7 @@ final class PlaybackController {
                 fail(book, message: "A saved audio file is missing. Import the audiobook again from Files.")
                 return
             }
-            if let url = urls.first, urls.count == 1 {
+            if let url = urls.first, book.chapters == nil {
                 install(AVPlayerItem(url: url))
             } else {
                 openChapters(urls)
