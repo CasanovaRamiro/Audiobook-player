@@ -2,6 +2,33 @@ import AudiobookCore
 import Foundation
 import SwiftUI
 
+struct ChapterProgress {
+    let number: Int
+    let total: Int
+    let title: String
+
+    var numberLabel: Text { Text("Chapter \(number) of \(total)") }
+
+    init?(book: Book, position: TimeInterval, duration: TimeInterval?, embeddedMarkers: [Book.ChapterMarker]) {
+        if let chapters = book.chapters {
+            guard let chapter = book.chapter(at: position) else { return nil }
+            number = chapter.index + 1
+            total = chapters.count
+            title = chapters[chapter.index].title
+        } else {
+            let duration = PlaybackTime.knownDuration(duration)
+            let markers = book.resolvedChapterMarkers(embedded: embeddedMarkers, duration: duration)
+                .filter { $0.hasValidStart(duration: duration) }
+                .sorted { $0.start < $1.start }
+            let position = PlaybackTime.clamp(position, duration: duration)
+            guard let index = markers.lastIndex(where: { $0.start <= position }) else { return nil }
+            number = index + 1
+            total = markers.count
+            title = markers[index].title
+        }
+    }
+}
+
 struct ChapterListView: View {
     let bookID: UUID
     let embeddedMarkers: [Book.ChapterMarker]
@@ -55,72 +82,10 @@ struct ChapterListView: View {
         let chapterRows = chapterRows
         NavigationStack {
             List {
-                Section {
-                    if chapterRows.isEmpty {
-                        Text("No chapters yet.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(chapterRows) { row in
-                        HStack(spacing: 8) {
-                            Button {
-                                playback.jump(to: row.marker.start, in: bookID)
-                                dismiss()
-                            } label: {
-                                chapterLabel(row)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(playbackDuration == nil)
-                            .accessibilityLabel(row.marker.title)
-                            .accessibilityValue(row.accessibilitySummary)
-                            Button {
-                                draft = ChapterDraft(marker: row.marker)
-                            } label: {
-                                Image(systemName: "pencil")
-                                    .frame(minWidth: 44, minHeight: 44)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Edit \(row.marker.title)")
-                        }
-                        .listRowBackground(
-                            row.state == .current
-                                ? Color.accentColor.opacity(0.10).background(
-                                    Color(uiColor: .secondarySystemGroupedBackground)
-                                )
-                                : nil
-                        )
-                        .swipeActions(allowsFullSwipe: false) {
-                            Button("Delete", systemImage: "trash", role: .destructive) {
-                                save(markers.filter { $0.id != row.id })
-                            }
-                        }
-                    }
-                }
-
-                Section {
-                    Button("Mark chapter here", systemImage: "mappin") {
-                        let position = playback.currentPosition()
-                        draft = ChapterDraft(title: nextTitle, start: position, duration: duration)
-                    }
-                    .disabled(playbackDuration == nil || playback.position >= (duration ?? 0))
-                    Button("Enter timestamp", systemImage: "clock") {
-                        draft = ChapterDraft(title: nextTitle)
-                    }
-                }
-
-                Section("Chapter assistance") {
-                    Button("Copy chapters prompt", systemImage: "doc.on.doc") { assistance = .prompt }
-                    Button("Paste chapters", systemImage: "doc.on.clipboard") { assistance = .paste }
-                    if let drafts = book?.chapterDrafts, !drafts.isEmpty {
-                        Button {
-                            assistance = .drafts
-                        } label: {
-                            Label {
-                                LabeledContent("Review chapter drafts", value: String(drafts.count))
-                            } icon: {
-                                Image(systemName: "list.bullet.clipboard")
-                            }
-                        }
-                    }
+                if let chapters = book?.chapters {
+                    groupedChapters(chapters)
+                } else {
+                    markerSections(chapterRows)
                 }
             }
             .listStyle(.insetGrouped)
@@ -160,6 +125,107 @@ struct ChapterListView: View {
                 Button("OK", role: .cancel) { issue = nil }
             } message: {
                 Text(issue ?? "")
+            }
+        }
+    }
+
+    private func groupedChapters(_ chapters: [Book.Chapter]) -> some View {
+        var start: TimeInterval = 0
+        let entries = chapters.map { chapter in
+            let entry = (chapter: chapter, start: start)
+            start += chapter.duration
+            return entry
+        }
+        let currentIndex = book?.chapter(at: playback.position)?.index
+        return ForEach(Array(entries.enumerated()), id: \.element.chapter.audioFilePath) { index, entry in
+            Button {
+                playback.jump(to: entry.start, in: bookID)
+                dismiss()
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.chapter.title)
+                        .font(.headline)
+                    Text("Chapter \(index + 1) of \(chapters.count) · \(audiobookTime(entry.chapter.duration))")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(playbackDuration == nil)
+            .accessibilityAddTraits(index == currentIndex ? .isSelected : [])
+            .listRowBackground(index == currentIndex ? Color.accentColor.opacity(0.10) : nil)
+        }
+    }
+
+    @ViewBuilder
+    private func markerSections(_ chapterRows: [ChapterRow]) -> some View {
+        Section {
+            if chapterRows.isEmpty {
+                Text("No chapters yet.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(chapterRows) { row in
+                HStack(spacing: 8) {
+                    Button {
+                        playback.jump(to: row.marker.start, in: bookID)
+                        dismiss()
+                    } label: {
+                        chapterLabel(row)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(playbackDuration == nil)
+                    .accessibilityLabel(row.marker.title)
+                    .accessibilityValue(row.accessibilitySummary)
+                    Button {
+                        draft = ChapterDraft(marker: row.marker)
+                    } label: {
+                        Image(systemName: "pencil")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Edit \(row.marker.title)")
+                }
+                .listRowBackground(
+                    row.state == .current
+                        ? Color.accentColor.opacity(0.10).background(
+                            Color(uiColor: .secondarySystemGroupedBackground)
+                        )
+                        : nil
+                )
+                .swipeActions(allowsFullSwipe: false) {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        save(markers.filter { $0.id != row.id })
+                    }
+                }
+            }
+        }
+
+        Section {
+            Button("Mark chapter here", systemImage: "mappin") {
+                let position = playback.currentPosition()
+                draft = ChapterDraft(title: nextTitle, start: position, duration: duration)
+            }
+            .disabled(playbackDuration == nil || playback.position >= (duration ?? 0))
+            Button("Enter timestamp", systemImage: "clock") {
+                draft = ChapterDraft(title: nextTitle)
+            }
+        }
+
+        Section("Chapter assistance") {
+            Button("Copy chapters prompt", systemImage: "doc.on.doc") { assistance = .prompt }
+            Button("Paste chapters", systemImage: "doc.on.clipboard") { assistance = .paste }
+            if let drafts = book?.chapterDrafts, !drafts.isEmpty {
+                Button {
+                    assistance = .drafts
+                } label: {
+                    Label {
+                        LabeledContent("Review chapter drafts", value: String(drafts.count))
+                    } icon: {
+                        Image(systemName: "list.bullet.clipboard")
+                    }
+                }
             }
         }
     }

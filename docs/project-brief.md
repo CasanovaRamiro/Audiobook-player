@@ -2,6 +2,8 @@
 
 ## Confirmed requirements
 
+- Open the full book player from the home screen's Continue listening card, including its Chapters action. Show the current chapter number and total in Continue listening and in the player.
+
 - When importing one MP3 from Files, default to **Complete book** and keep the standalone import behavior. **Chapter of a book** can start a grouped MP3 book or add to an existing grouped MP3 book.
 - For an existing group, choose the chapter position and review the chapter order and saved progress before confirming. Apply the same placement and progress rules as **Add to Book**. Canceling or a failed import leaves the library unchanged.
 - Keep the existing M4B and multiple-MP3 import flows. Use **Add to Book** for standalone MP3s already in the library.
@@ -99,6 +101,8 @@
 - Preview the external metadata prompt before copying it. Parse and review the response offline, and let the owner choose which fields to apply.
 
 ## Assumptions
+
+- Tapping the book in Continue listening opens it the same way as a library row. The separate **Resume** button still starts playback. The card uses the saved position, and the player uses the live position or scrub preview. Hide the chapter label when that position has no known chapter.
 
 - A group started with one MP3 uses a title entered during import and appears at the library root, consistent with the multiple-MP3 flow.
 
