@@ -9,6 +9,9 @@
 - A chapter or history selection is a major jump when it moves playback. A committed scrub, 1- or 5-minute skip, or corresponding accessibility adjustment is a major jump when the actual movement after clamping is at least 30 seconds. Routine 15-second skips and automatic Smart Rewind do not add jump entries.
 - Offer **Undo Jump** directly in the player after a major jump. The pre-jump position stays in history after Undo expires. Selecting a history entry and using Undo are explicit seeks. They land at the selected position, clear Smart Rewind's pause timestamp, and preserve the playing or paused state.
 
+- Offer **End of chapter** in the sleep timer when the current chapter has a known end. Use saved or embedded single-file markers and grouped chapter file boundaries. Pause and save progress at the boundary. Fade out during the final five seconds, support locked playback, and clear the timer on app quit.
+- Seeking or skipping with **End of chapter** active targets the destination chapter’s end. **Add 5 minutes** switches to a five-minute countdown from the tap.
+
 - Offer a Smart Rewind setting. When enabled, resume at the saved position after a pause shorter than one minute, rewind 10 seconds after one minute to under one hour, and rewind 30 seconds after an hour or more. Clamp to the start of the book and apply once per resume. Explicit seeks and chapter jumps use the selected position. Sleep timer stops use the same rule.
 
 - Show embedded M4B chapters and start with an empty list when no chapters are embedded. In a single-file book, mark the current position or enter a timestamp, then edit or delete any marker. Save edits in the app and preserve the audio file.
@@ -78,6 +81,8 @@
 - Unapplied suggestions can be saved as drafts for the current book. Narrator and edition can be supplied for the prompt without editing the library record.
 
 - Keep the 100 most recent listening history entries per book. Offer Undo for 10 seconds after the latest major jump in the current book.
+
+- The chapter timer waits while playback is paused. It clears if a seek lands where no chapter end is known or if another book opens.
 
 - Smart Rewind defaults to off. Each book's pause time persists with its saved position, so the rule can apply after switching books or reopening the app.
 

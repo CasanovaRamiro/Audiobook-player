@@ -74,7 +74,8 @@ struct PlayerView: View {
                             primaryControls
                             longerSkips
                         }
-                        sleepTimerControls
+                        sleepTimerControls(embeddedMarkers: embeddedChapters?.bookID == book.id
+                                           ? embeddedChapters?.markers ?? [] : [])
                         if let issue = playback.issue {
                             Text(issue)
                                 .foregroundStyle(.red)
@@ -229,15 +230,17 @@ struct PlayerView: View {
     }
 
     @ViewBuilder
-    private var sleepTimerControls: some View {
-        if let deadline = playback.sleepDeadline {
+    private func sleepTimerControls(embeddedMarkers: [Book.ChapterMarker]) -> some View {
+        if let timer = playback.sleepTimer {
             VStack(spacing: 8) {
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    let seconds = max(0, (ContinuousClock.now.duration(to: deadline) / .seconds(1)).rounded(.up))
-                    Label(audiobookTime(seconds), systemImage: "moon")
-                        .monospacedDigit()
-                        .accessibilityLabel("Sleep timer remaining")
-                        .accessibilityValue(audiobookTime(seconds))
+                switch timer {
+                case .timed(let deadline):
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        sleepCountdown(ContinuousClock.now.duration(to: deadline) / .seconds(1))
+                    }
+                case .endOfChapter(let end, _):
+                    Text("End of chapter")
+                    sleepCountdown(end - playback.position)
                 }
                 HStack {
                     Button("Cancel", action: playback.cancelSleepTimer)
@@ -248,6 +251,9 @@ struct PlayerView: View {
             }
         } else {
             Menu {
+                if playback.canStartChapterSleepTimer(embeddedMarkers: embeddedMarkers) {
+                    Button("End of chapter") { playback.startChapterSleepTimer(embeddedMarkers: embeddedMarkers) }
+                }
                 ForEach([10, 20, 30, 45, 60], id: \.self) { minutes in
                     Button("\(minutes) minutes") { playback.startSleepTimer(minutes: minutes) }
                 }
@@ -260,6 +266,14 @@ struct PlayerView: View {
             }
             .buttonStyle(.bordered)
         }
+    }
+
+    private func sleepCountdown(_ remaining: TimeInterval) -> some View {
+        let time = audiobookTime(max(0, remaining.rounded(.up)))
+        return Label(time, systemImage: "moon")
+            .monospacedDigit()
+            .accessibilityLabel("Sleep timer remaining")
+            .accessibilityValue(time)
     }
 
     private func progress(markers: [Book.ChapterMarker]) -> some View {

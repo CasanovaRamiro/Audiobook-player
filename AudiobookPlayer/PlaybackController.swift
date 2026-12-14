@@ -21,6 +21,11 @@ final class PlaybackController {
         }
     }
 
+    enum SleepTimer {
+        case timed(ContinuousClock.Instant)
+        case endOfChapter(end: TimeInterval, embeddedMarkers: [Book.ChapterMarker])
+    }
+
     private struct PendingSeek {
         let id = UUID()
         var startsPlayback = false
@@ -51,7 +56,7 @@ final class PlaybackController {
     private(set) var duration: TimeInterval?
     private(set) var isPlaying = false
     private(set) var issue: String?
-    private(set) var sleepDeadline: ContinuousClock.Instant?
+    private(set) var sleepTimer: SleepTimer?
     private var undoJump: UndoJump?
 
     var canUndoJump: Bool { undoJump != nil }
@@ -61,6 +66,7 @@ final class PlaybackController {
     @ObservationIgnored private var itemID = UUID()
     @ObservationIgnored private var openingTask: Task<Void, Never>?
     @ObservationIgnored private var sleepTimerTask: Task<Void, Never>?
+    @ObservationIgnored private var chapterFadeObservation: Any?
     @ObservationIgnored private var pendingSeek: PendingSeek?
     @ObservationIgnored private var pausedAt: Date?
     @ObservationIgnored private var playbackSession: PlaybackSession?
@@ -96,6 +102,7 @@ final class PlaybackController {
         undoJumpTask?.cancel()
         openingTask?.cancel()
         if let timeObservation { player.removeTimeObserver(timeObservation) }
+        if let chapterFadeObservation { player.removeTimeObserver(chapterFadeObservation) }
         if let endObservation { NotificationCenter.default.removeObserver(endObservation) }
         for (command, target) in commands {
             command.removeTarget(target)
@@ -209,21 +216,43 @@ final class PlaybackController {
         setSleepDeadline(.now + .seconds(minutes * 60))
     }
 
+    func canStartChapterSleepTimer(embeddedMarkers: [Book.ChapterMarker]) -> Bool {
+        chapterEnd(at: position, embeddedMarkers: embeddedMarkers) != nil
+    }
+
+    func startChapterSleepTimer(embeddedMarkers: [Book.ChapterMarker]) {
+        refreshPosition()
+        guard let end = chapterEnd(at: position, embeddedMarkers: embeddedMarkers) else { return }
+        cancelSleepTimer()
+        setChapterSleepTimer(end: end, embeddedMarkers: embeddedMarkers)
+    }
+
     func extendSleepTimer() {
         expireSleepTimerIfNeeded()
-        guard let sleepDeadline else { return }
-        setSleepDeadline(sleepDeadline + .seconds(5 * 60))
+        switch sleepTimer {
+        case .timed(let deadline):
+            setSleepDeadline(deadline + .seconds(5 * 60))
+        case .endOfChapter:
+            startSleepTimer(minutes: 5)
+        case nil:
+            break
+        }
     }
 
     func cancelSleepTimer() {
         sleepTimerTask?.cancel()
         sleepTimerTask = nil
-        sleepDeadline = nil
+        if case .endOfChapter = sleepTimer {
+            player.currentItem?.forwardPlaybackEndTime = .invalid
+            if let chapterFadeObservation { player.removeTimeObserver(chapterFadeObservation) }
+            chapterFadeObservation = nil
+        }
+        sleepTimer = nil
         player.volume = 1
     }
 
     func expireSleepTimerIfNeeded() {
-        guard let sleepDeadline, sleepDeadline <= .now else { return }
+        guard case .timed(let deadline) = sleepTimer, deadline <= .now else { return }
         if case .ready = selection, pendingSeek != nil {
             pendingSeek = nil
             player.currentItem?.cancelPendingSeeks()
@@ -233,10 +262,51 @@ final class PlaybackController {
         cancelSleepTimer()
     }
 
+    private func chapterEnd(at position: TimeInterval, embeddedMarkers: [Book.ChapterMarker]) -> TimeInterval? {
+        guard case let .ready(selectedBook) = selection else { return nil }
+        if let duration, position >= duration { return nil }
+        let book = library.books.first { $0.id == selectedBook.id } ?? selectedBook
+        if let chapters = book.chapters, let chapter = book.chapter(at: position) {
+            let end = chapters.prefix(chapter.index + 1).reduce(0) { $0 + $1.duration }
+            let boundary = chapter.index == chapters.count - 1 ? duration ?? end : end
+            return boundary.isFinite && boundary > position ? boundary : nil
+        }
+
+        let starts = book.resolvedChapterMarkers(embedded: embeddedMarkers, duration: duration)
+            .filter { $0.hasValidStart(duration: duration) }
+            .map(\.start)
+        guard starts.contains(where: { $0 <= position }) else { return nil }
+        return starts.filter { $0 > position }.min() ?? duration
+    }
+
+    private func setChapterSleepTimer(end: TimeInterval, embeddedMarkers: [Book.ChapterMarker]) {
+        sleepTimer = .endOfChapter(end: end, embeddedMarkers: embeddedMarkers)
+        if pendingSeek == nil {
+            player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 1_000_000)
+        }
+        if chapterFadeObservation == nil {
+            chapterFadeObservation = player.addPeriodicTimeObserver(
+                forInterval: CMTime(seconds: 0.1, preferredTimescale: 600),
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateSleepFade() }
+            }
+        }
+        updateSleepFade()
+    }
+
+    private func retargetChapterSleepTimer(at position: TimeInterval) {
+        guard case .endOfChapter(_, let embeddedMarkers) = sleepTimer else { return }
+        guard let end = chapterEnd(at: position, embeddedMarkers: embeddedMarkers) else {
+            cancelSleepTimer()
+            return
+        }
+        setChapterSleepTimer(end: end, embeddedMarkers: embeddedMarkers)
+    }
+
     private func setSleepDeadline(_ deadline: ContinuousClock.Instant) {
-        sleepTimerTask?.cancel()
-        sleepDeadline = deadline
-        player.volume = 1
+        cancelSleepTimer()
+        sleepTimer = .timed(deadline)
         sleepTimerTask = Task { [weak self] in
             var nextUpdate = deadline - Self.sleepFadeDuration
             do {
@@ -258,13 +328,24 @@ final class PlaybackController {
     }
 
     private var sleepVolume: Float {
-        guard let sleepDeadline else { return 1 }
-        let fraction = ContinuousClock.now.duration(to: sleepDeadline) / Self.sleepFadeDuration
-        return Float(min(1, max(0, fraction)))
+        let remaining: Duration
+        switch sleepTimer {
+        case .timed(let deadline):
+            remaining = ContinuousClock.now.duration(to: deadline)
+        case .endOfChapter(let end, _):
+            let currentTime = player.currentTime().seconds
+            guard currentTime.isFinite else { return 1 }
+            remaining = .seconds(end - currentTime)
+        case nil:
+            return 1
+        }
+        return Float(min(1, max(0, remaining / Self.sleepFadeDuration)))
     }
 
     private func updateSleepFade() {
-        if player.timeControlStatus == .playing { player.volume = sleepVolume }
+        guard player.timeControlStatus == .playing else { return }
+        if case .endOfChapter = sleepTimer, pendingSeek != nil { return }
+        player.volume = sleepVolume
     }
 
     func skip(by offset: TimeInterval) {
@@ -417,13 +498,19 @@ final class PlaybackController {
 
     private func seekCurrentItem(to requestedPosition: TimeInterval) {
         guard let item = player.currentItem else { return }
-        let request = PendingSeek(startsPlayback: pendingSeek?.startsPlayback ?? false)
+        var request = PendingSeek(startsPlayback: pendingSeek?.startsPlayback ?? false)
+        if case .endOfChapter = sleepTimer {
+            request.startsPlayback = isPlaying
+            player.pause()
+            item.forwardPlaybackEndTime = .invalid
+        }
         pendingSeek = request
         reachedPlaybackEnd = false
         position = PlaybackTime.clamp(requestedPosition, duration: duration)
         let time = CMTime(seconds: position, preferredTimescale: 600)
+        let requestID = request.id
         item.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { @Sendable [weak self] finished in
-            Task { @MainActor in self?.finishSeek(request.id, finished: finished) }
+            Task { @MainActor in self?.finishSeek(requestID, finished: finished) }
         }
     }
 
@@ -438,6 +525,8 @@ final class PlaybackController {
                 fail(book, message: "The saved listening position could not be restored.")
             }
         case .ready:
+            if !finished { refreshPosition() }
+            retargetChapterSleepTimer(at: position)
             if seek.startsPlayback {
                 saveProgress()
                 startPlayer()
@@ -473,9 +562,14 @@ final class PlaybackController {
         if pendingSeek == nil {
             if let duration, position >= duration {
                 seekCurrentItem(to: 0)
-            } else if !fromSavedPosition, let previousPause, UserDefaults.standard.bool(forKey: Self.smartRewindKey) {
-                let target = PlaybackTime.resumePosition(position, pausedFor: Date().timeIntervalSince(previousPause))
-                if target < position { seekCurrentItem(to: target) }
+            } else {
+                var target = position
+                if !fromSavedPosition, let previousPause, UserDefaults.standard.bool(forKey: Self.smartRewindKey) {
+                    target = PlaybackTime.resumePosition(position, pausedFor: Date().timeIntervalSince(previousPause))
+                }
+                if target < position || reachedPlaybackEnd {
+                    seekCurrentItem(to: target)
+                }
             }
         }
 
@@ -493,7 +587,7 @@ final class PlaybackController {
 
     private func startPlayer() {
         player.volume = sleepVolume
-        playbackSession = .starting
+        if playbackSession != .listening { playbackSession = .starting }
         player.play()
         if player.timeControlStatus == .playing { saveProgress() }
     }
@@ -518,7 +612,11 @@ final class PlaybackController {
     private func playbackStatusChanged() {
         guard case .ready = selection else { return }
         if isPlaying, pendingSeek == nil, player.timeControlStatus == .paused {
-            pause()
+            if reachedChapterSleepEnd {
+                finishPlayback(id: itemID)
+            } else {
+                pause()
+            }
         } else {
             if playbackSession == .starting, player.timeControlStatus == .playing {
                 saveProgress()
@@ -527,19 +625,36 @@ final class PlaybackController {
         }
     }
 
+    private var reachedChapterSleepEnd: Bool {
+        guard case .endOfChapter(let end, _) = sleepTimer else { return false }
+        return player.currentTime().seconds >= end - 0.001
+    }
+
     private func finishPlayback(id: UUID) {
-        guard id == itemID, case .ready = selection, pendingSeek == nil else { return }
-        duration = PlaybackTime.knownDuration(player.currentItem?.duration.seconds)
+        guard id == itemID, case .ready = selection, pendingSeek == nil, !reachedPlaybackEnd else { return }
+        let currentTime = player.currentTime().seconds
+        let itemDuration = PlaybackTime.knownDuration(player.currentItem?.duration.seconds)
             ?? PlaybackTime.knownDuration(duration)
-            ?? PlaybackTime.knownDuration(player.currentTime().seconds)
-        if let duration { position = duration }
+        let reason: Book.ListeningHistoryEntry.Kind
+        if case .endOfChapter(let end, _) = sleepTimer {
+            guard reachedChapterSleepEnd else { return }
+            reason = .sleepTimerStopped
+            position = end
+        } else {
+            guard let end = itemDuration ?? PlaybackTime.knownDuration(currentTime),
+                  currentTime >= end - 0.001 else { return }
+            reason = .sessionStopped
+            duration = end
+            position = end
+        }
         reachedPlaybackEnd = true
         if isPlaying {
-            pause()
+            pause(recording: reason)
         } else {
             saveProgress()
             updateNowPlaying()
         }
+        if reason == .sleepTimerStopped { cancelSleepTimer() }
     }
 
     private func fail(_ book: Book, message: String) {
@@ -560,6 +675,7 @@ final class PlaybackController {
         if let endObservation { NotificationCenter.default.removeObserver(endObservation) }
         endObservation = nil
         player.pause()
+        if case .endOfChapter = sleepTimer { cancelSleepTimer() }
         player.currentItem?.cancelPendingSeeks()
         player.replaceCurrentItem(with: nil)
         isPlaying = false
