@@ -15,7 +15,7 @@ struct PlayerView: View {
     @State private var embeddedChapters: (bookID: UUID, markers: [Book.ChapterMarker])?
 
     private enum BookSheet: Identifiable {
-        case rename
+        case metadata
         case move
         case chapters
 
@@ -97,7 +97,7 @@ struct PlayerView: View {
                             Button(isFavorite ? "Unfavorite" : "Favorite") {
                                 setFavorite(!isFavorite, for: book.id)
                             }
-                            Button("Rename") { bookSheet = .rename }
+                            Button("Edit Metadata") { bookSheet = .metadata }
                             if library.folders.contains(where: { $0.id != book.folderID }) {
                                 Button("Move to Another Folder") { bookSheet = .move }
                             }
@@ -116,8 +116,8 @@ struct PlayerView: View {
             .sheet(item: $bookSheet) { sheet in
                 if let book = currentBook {
                     switch sheet {
-                    case .rename:
-                        BookRenameView(book: book, playback: playback)
+                    case .metadata:
+                        BookMetadataEditor(book: book, playback: playback)
                     case .move:
                         MoveBookView(bookID: book.id, library: library)
                     case .chapters:

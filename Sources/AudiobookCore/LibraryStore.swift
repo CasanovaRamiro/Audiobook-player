@@ -215,13 +215,27 @@ public final class LibraryStore {
     }
 
     public func renameBook(for id: UUID, to title: String) throws -> Book {
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { throw LibraryError.invalidTitle }
+        try editBookMetadata(for: id) { $0.title = title }
+    }
+
+    public func saveBookMetadata(_ metadata: BookMetadata, for id: UUID) throws -> Book {
+        try editBookMetadata(for: id) { $0 = metadata }
+    }
+
+    private func editBookMetadata(for id: UUID, edit: (inout BookMetadata) -> Void) throws -> Book {
         guard case .ready(var library) = catalog,
               let index = library.books.firstIndex(where: { $0.id == id }) else {
             throw LibraryError.missingBook
         }
+        var metadata = library.books[index].metadata
+        edit(&metadata)
+        let normalized = metadata.normalized
+        guard let title = normalized.title else { throw LibraryError.invalidTitle }
         library.books[index].title = title
+        library.books[index].author = normalized.author
+        library.books[index].narrator = normalized.narrator
+        library.books[index].series = normalized.series
+        library.books[index].description = normalized.description
         try writeCatalog(library)
         return library.books[index]
     }
@@ -292,6 +306,46 @@ public final class LibraryStore {
             throw LibraryError.invalidChapterMarkers
         }
         library.books[index].chapterMarkers = markers.sorted { $0.start < $1.start }
+        try writeCatalog(library)
+    }
+
+    public func saveChapterDrafts(_ drafts: [ChapterSuggestion], for id: UUID) throws {
+        guard case .ready(var library) = catalog,
+              let index = library.books.firstIndex(where: { $0.id == id && $0.chapters == nil }) else {
+            throw LibraryError.missingBook
+        }
+        library.books[index].chapterDrafts = drafts.isEmpty ? nil : drafts
+        try writeCatalog(library)
+    }
+
+    public func applyChapterSuggestions(
+        _ suggestions: [ChapterSuggestion],
+        confirmed: Set<ChapterSuggestion>,
+        replacing: Bool,
+        embeddedMarkers: [Book.ChapterMarker],
+        playbackDuration: TimeInterval?,
+        for id: UUID
+    ) throws {
+        guard case .ready(var library) = catalog,
+              let index = library.books.firstIndex(where: { $0.id == id && $0.chapters == nil }) else {
+            throw LibraryError.missingBook
+        }
+        let book = library.books[index]
+        let duration = PlaybackTime.knownDuration(playbackDuration) ?? book.duration
+        var markers = replacing ? [] : book.resolvedChapterMarkers(embedded: embeddedMarkers, duration: duration)
+        let review = ChapterSuggestionReview(suggestions, confirmed: confirmed, duration: duration, keeping: markers)
+        guard review.readyCount > 0 else { throw LibraryError.noConfirmedChapters }
+
+        var drafts: [ChapterSuggestion] = []
+        for row in review.rows {
+            if case let .ready(start) = row.status {
+                markers.append(.init(title: row.suggestion.title, start: start))
+            } else {
+                drafts.append(row.suggestion)
+            }
+        }
+        library.books[index].chapterMarkers = markers.sorted { $0.start < $1.start }
+        library.books[index].chapterDrafts = drafts.isEmpty ? nil : drafts
         try writeCatalog(library)
     }
 
@@ -397,6 +451,7 @@ public final class LibraryStore {
         case invalidChapterSelection
         case invalidChapterDuration
         case invalidChapterMarkers
+        case noConfirmedChapters
         case missingBook
         case notAFile
         case unreadableSource
@@ -413,6 +468,7 @@ public final class LibraryStore {
             case .invalidChapterSelection: "Choose at least two MP3 files to import as chapters."
             case .invalidChapterDuration: "Each MP3 chapter must have a known playback duration."
             case .invalidChapterMarkers: "Enter a name and a start time within the audiobook."
+            case .noConfirmedChapters: "Confirm at least one chapter with a start time that can be applied."
             case .missingBook: "This audiobook is unavailable in the library."
             case .notAFile: "Choose an audio file from Files."
             case .unreadableSource: "The selected file could not be read. Try downloading it in Files first."
