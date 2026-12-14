@@ -26,11 +26,13 @@ final class PlaybackController {
     private(set) var duration: TimeInterval?
     private(set) var isPlaying = false
     private(set) var issue: String?
+    private(set) var sleepDeadline: ContinuousClock.Instant?
 
     private let library: LibraryStore
     private let player = AVPlayer()
     @ObservationIgnored private var itemID = UUID()
     @ObservationIgnored private var openingTask: Task<Void, Never>?
+    @ObservationIgnored private var sleepTimerTask: Task<Void, Never>?
     @ObservationIgnored private var seekID: UUID?
     @ObservationIgnored private var nextSave = ContinuousClock.now
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
@@ -38,6 +40,8 @@ final class PlaybackController {
     @ObservationIgnored private var timeObservation: Any?
     @ObservationIgnored private var endObservation: (any NSObjectProtocol)?
     @ObservationIgnored private var commands: [(command: MPRemoteCommand, target: Any)] = []
+
+    private static let sleepFadeDuration: Duration = .seconds(5)
 
     init(library: LibraryStore) {
         self.library = library
@@ -55,6 +59,7 @@ final class PlaybackController {
     }
 
     isolated deinit {
+        sleepTimerTask?.cancel()
         openingTask?.cancel()
         if let timeObservation { player.removeTimeObserver(timeObservation) }
         if let endObservation { NotificationCenter.default.removeObserver(endObservation) }
@@ -148,6 +153,67 @@ final class PlaybackController {
 
     func togglePlayback() {
         if isPlaying { pause() } else { play() }
+    }
+
+    func startSleepTimer(minutes: Int) {
+        setSleepDeadline(.now + .seconds(minutes * 60))
+    }
+
+    func extendSleepTimer() {
+        expireSleepTimerIfNeeded()
+        guard let sleepDeadline else { return }
+        setSleepDeadline(sleepDeadline + .seconds(5 * 60))
+    }
+
+    func cancelSleepTimer() {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepDeadline = nil
+        player.volume = 1
+    }
+
+    func expireSleepTimerIfNeeded() {
+        guard let sleepDeadline, sleepDeadline <= .now else { return }
+        if case .ready = selection, seekID != nil {
+            seekID = nil
+            player.currentItem?.cancelPendingSeeks()
+        }
+        pause()
+        cancelSleepTimer()
+    }
+
+    private func setSleepDeadline(_ deadline: ContinuousClock.Instant) {
+        sleepTimerTask?.cancel()
+        sleepDeadline = deadline
+        player.volume = 1
+        sleepTimerTask = Task { [weak self] in
+            var nextUpdate = deadline - Self.sleepFadeDuration
+            do {
+                while true {
+                    try await Task.sleep(until: nextUpdate, tolerance: .zero, clock: .continuous)
+                    try Task.checkCancellation()
+                    let now = ContinuousClock.now
+                    if now >= deadline {
+                        self?.expireSleepTimerIfNeeded()
+                        return
+                    }
+                    self?.updateSleepFade()
+                    nextUpdate = min(deadline, now + .milliseconds(100))
+                }
+            } catch {
+                return
+            }
+        }
+    }
+
+    private var sleepVolume: Float {
+        guard let sleepDeadline else { return 1 }
+        let fraction = ContinuousClock.now.duration(to: sleepDeadline) / Self.sleepFadeDuration
+        return Float(min(1, max(0, fraction)))
+    }
+
+    private func updateSleepFade() {
+        if player.timeControlStatus == .playing { player.volume = sleepVolume }
     }
 
     func skip(by offset: TimeInterval) {
@@ -245,6 +311,7 @@ final class PlaybackController {
     }
 
     private func play() {
+        expireSleepTimerIfNeeded()
         guard case .ready = selection, !isPlaying else { return }
         do {
             let session = AVAudioSession.sharedInstance()
@@ -260,6 +327,7 @@ final class PlaybackController {
         issue = nil
         isPlaying = true
         nextSave = .now.advanced(by: .seconds(5))
+        player.volume = sleepVolume
         player.play()
         updateNowPlaying()
     }

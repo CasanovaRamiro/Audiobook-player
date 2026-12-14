@@ -10,6 +10,8 @@ struct PlayerView: View {
     @GestureState private var scrubPreview: TimeInterval? = nil
     @State private var bookSheet: BookSheet?
     @State private var bookIssue: String?
+    @State private var isEnteringSleepDuration = false
+    @State private var sleepMinutesInput = ""
 
     private enum BookSheet: Identifiable {
         case rename
@@ -56,6 +58,7 @@ struct PlayerView: View {
                             primaryControls
                             longerSkips
                         }
+                        sleepTimerControls
                         if let issue = playback.issue {
                             Text(issue)
                                 .foregroundStyle(.red)
@@ -105,6 +108,17 @@ struct PlayerView: View {
                     }
                 }
             }
+            .alert("Custom Sleep Timer", isPresented: $isEnteringSleepDuration) {
+                TextField("Minutes", text: $sleepMinutesInput)
+                    .keyboardType(.numberPad)
+                Button("Cancel", role: .cancel) {}
+                Button("Start") {
+                    if let customSleepMinutes { playback.startSleepTimer(minutes: customSleepMinutes) }
+                }
+                .disabled(customSleepMinutes == nil)
+            } message: {
+                Text("Enter 1 to 1,440 minutes.")
+            }
             .alert("Could not update audiobook", isPresented: Binding(
                 get: { bookIssue != nil },
                 set: { if !$0 { bookIssue = nil } }
@@ -144,6 +158,45 @@ struct PlayerView: View {
             try library.setFavorite(for: id, isFavorite: isFavorite)
         } catch {
             bookIssue = error.localizedDescription
+        }
+    }
+
+    private var customSleepMinutes: Int? {
+        guard let minutes = Int(sleepMinutesInput), (1...1_440).contains(minutes) else { return nil }
+        return minutes
+    }
+
+    @ViewBuilder
+    private var sleepTimerControls: some View {
+        if let deadline = playback.sleepDeadline {
+            VStack(spacing: 8) {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    let seconds = max(0, (ContinuousClock.now.duration(to: deadline) / .seconds(1)).rounded(.up))
+                    Label(audiobookTime(seconds), systemImage: "moon")
+                        .monospacedDigit()
+                        .accessibilityLabel("Sleep timer remaining")
+                        .accessibilityValue(audiobookTime(seconds))
+                }
+                HStack {
+                    Button("Cancel", action: playback.cancelSleepTimer)
+                        .accessibilityLabel("Cancel sleep timer")
+                    Button("Add 5 minutes", action: playback.extendSleepTimer)
+                }
+                .buttonStyle(.bordered)
+            }
+        } else {
+            Menu {
+                ForEach([10, 20, 30, 45, 60], id: \.self) { minutes in
+                    Button("\(minutes) minutes") { playback.startSleepTimer(minutes: minutes) }
+                }
+                Button("Custom…") {
+                    sleepMinutesInput = ""
+                    isEnteringSleepDuration = true
+                }
+            } label: {
+                Label("Sleep Timer", systemImage: "moon")
+            }
+            .buttonStyle(.bordered)
         }
     }
 
