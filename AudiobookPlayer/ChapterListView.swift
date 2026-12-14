@@ -8,6 +8,7 @@ struct ChapterListView: View {
     let library: LibraryStore
     let playback: PlaybackController
     @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .body) private var statusIconWidth: CGFloat = 24
     @State private var draft: ChapterDraft?
     @State private var assistance: Assistance?
     @State private var issue: String?
@@ -24,50 +25,72 @@ struct ChapterListView: View {
     private var playbackDuration: TimeInterval? {
         playback.selection.book?.id == bookID ? PlaybackTime.knownDuration(playback.duration) : nil
     }
-    private var duration: TimeInterval? { playbackDuration ?? book?.duration }
+    private var duration: TimeInterval? { playbackDuration ?? PlaybackTime.knownDuration(book?.duration) }
 
     private var markers: [Book.ChapterMarker] {
         book?.resolvedChapterMarkers(embedded: embeddedMarkers, duration: duration) ?? []
     }
 
+    private var chapterRows: [ChapterRow] {
+        let duration = duration
+        let position = PlaybackTime.clamp(
+            playback.selection.book?.id == bookID ? playback.position : book?.position ?? 0,
+            duration: duration
+        )
+        var nextStart = duration
+        var end = duration
+        return markers.reversed().map { marker in
+            guard marker.hasValidStart(duration: duration) else {
+                return ChapterRow(marker: marker, end: nil, position: nil)
+            }
+            if marker.start != nextStart {
+                end = nextStart
+                nextStart = marker.start
+            }
+            return ChapterRow(marker: marker, end: end, position: position)
+        }.reversed()
+    }
+
     var body: some View {
+        let chapterRows = chapterRows
         NavigationStack {
             List {
                 Section {
-                    if markers.isEmpty {
+                    if chapterRows.isEmpty {
                         Text("No chapters yet.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(markers) { marker in
-                        HStack {
+                    ForEach(chapterRows) { row in
+                        HStack(spacing: 8) {
                             Button {
-                                playback.jump(to: marker.start, in: bookID)
+                                playback.jump(to: row.marker.start, in: bookID)
                                 dismiss()
                             } label: {
-                                HStack {
-                                    Text(marker.title)
-                                    Spacer()
-                                    Text(audiobookTime(marker.start))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.secondary)
-                                }
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
+                                chapterLabel(row)
                             }
                             .buttonStyle(.plain)
                             .disabled(playbackDuration == nil)
+                            .accessibilityLabel(row.marker.title)
+                            .accessibilityValue(row.accessibilitySummary)
                             Button {
-                                draft = ChapterDraft(marker: marker)
+                                draft = ChapterDraft(marker: row.marker)
                             } label: {
                                 Image(systemName: "pencil")
                                     .frame(minWidth: 44, minHeight: 44)
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel("Edit \(marker.title)")
+                            .accessibilityLabel("Edit \(row.marker.title)")
                         }
+                        .listRowBackground(
+                            row.state == .current
+                                ? Color.accentColor.opacity(0.10).background(
+                                    Color(uiColor: .secondarySystemGroupedBackground)
+                                )
+                                : nil
+                        )
                         .swipeActions(allowsFullSwipe: false) {
                             Button("Delete", systemImage: "trash", role: .destructive) {
-                                save(markers.filter { $0.id != marker.id })
+                                save(markers.filter { $0.id != row.id })
                             }
                         }
                     }
@@ -100,6 +123,7 @@ struct ChapterListView: View {
                     }
                 }
             }
+            .listStyle(.insetGrouped)
             .navigationTitle("Chapters")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -140,6 +164,50 @@ struct ChapterListView: View {
         }
     }
 
+    private func chapterLabel(_ row: ChapterRow) -> some View {
+        let statusColor = row.state == .current ? Color.accentColor : .secondary
+        return HStack(alignment: .top, spacing: 12) {
+            Image(systemName: row.state.symbol)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(statusColor)
+                .frame(width: statusIconWidth, height: statusIconWidth)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(row.marker.title)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { chapterDetails(row, statusColor: statusColor) }
+                        .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 3) { chapterDetails(row, statusColor: statusColor) }
+                }
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+
+                if let progress = row.progress {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func chapterDetails(_ row: ChapterRow, statusColor: Color) -> some View {
+        Text(row.state.label)
+            .fontWeight(.semibold)
+            .foregroundStyle(statusColor)
+        Text(row.startLabel)
+        if let durationLabel = row.durationLabel {
+            Text(durationLabel)
+        }
+    }
+
     private var nextTitle: String { "Chapter \(markers.count + 1)" }
 
     private func save(_ markers: [Book.ChapterMarker]) {
@@ -147,6 +215,67 @@ struct ChapterListView: View {
             try library.saveChapterMarkers(markers, for: bookID)
         } catch {
             issue = error.localizedDescription
+        }
+    }
+}
+
+private struct ChapterRow: Identifiable {
+    enum State {
+        case earlier
+        case current
+        case ahead
+
+        var label: String {
+            switch self {
+            case .earlier: String(localized: "Earlier")
+            case .current: String(localized: "Current")
+            case .ahead: String(localized: "Ahead")
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .earlier: "checkmark"
+            case .current: "circle.inset.filled"
+            case .ahead: "circle"
+            }
+        }
+    }
+
+    let marker: Book.ChapterMarker
+    let end: TimeInterval?
+    let state: State
+    let progress: Double?
+
+    var id: UUID { marker.id }
+    var startLabel: String { String(localized: "Starts at \(audiobookTime(marker.start))") }
+    var durationLabel: String? {
+        end.map { String(localized: "Duration \(audiobookTime($0 - marker.start))") }
+    }
+    var accessibilitySummary: String {
+        var parts = [state.label, startLabel]
+        if let durationLabel { parts.append(durationLabel) }
+        if let progress {
+            let percent = progress.formatted(.percent.precision(.fractionLength(0)))
+            parts.append(String(localized: "Position \(percent)"))
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    init(marker: Book.ChapterMarker, end: TimeInterval?, position: TimeInterval?) {
+        self.marker = marker
+        self.end = end
+        if let position, position >= marker.start {
+            if let end, position >= end {
+                state = .earlier
+                progress = nil
+            } else {
+                state = .current
+                progress = end.map { (position - marker.start) / ($0 - marker.start) }
+            }
+        } else {
+            state = .ahead
+            progress = nil
         }
     }
 }
