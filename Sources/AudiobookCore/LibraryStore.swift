@@ -299,7 +299,8 @@ public final class LibraryStore {
         for id: UUID,
         position: TimeInterval,
         duration: TimeInterval,
-        pausedAt: Date? = nil
+        pausedAt: Date? = nil,
+        updateLastPlayed: Bool = true
     ) throws {
         guard case .ready(var library) = catalog,
               let index = library.books.firstIndex(where: { $0.id == id }) else {
@@ -307,7 +308,7 @@ public final class LibraryStore {
         }
         library.books[index].duration = PlaybackTime.knownDuration(duration) ?? library.books[index].duration
         library.books[index].position = PlaybackTime.clamp(position, duration: library.books[index].duration)
-        library.books[index].lastPlayed = Date()
+        if updateLastPlayed { library.books[index].lastPlayed = Date() }
         library.books[index].pausedAt = pausedAt
         try writeCatalog(library)
     }
