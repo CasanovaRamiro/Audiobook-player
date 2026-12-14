@@ -123,6 +123,11 @@ struct LibraryView: View {
         showingPlayer = true
     }
 
+    private func resume(_ book: Book) {
+        playback.open(book, startPlaying: true)
+        showingPlayer = true
+    }
+
     private var isImporting: Bool {
         if case .importing = library.importState { return true }
         return false
@@ -137,7 +142,7 @@ struct LibraryView: View {
                 description: Text("Import one M4B or MP3 file, or group multiple MP3 files as chapters.")
             )
         } else {
-            LibraryRows(library: library, folderID: nil, show: show, renamingFolder: $renamingFolder)
+            LibraryRows(library: library, folderID: nil, show: show, resume: resume, renamingFolder: $renamingFolder)
         }
     }
 }
@@ -231,7 +236,7 @@ private struct FolderView: View {
             if children.isEmpty, books.isEmpty {
                 ContentUnavailableView("Empty folder", systemImage: "folder")
             } else {
-                LibraryRows(library: library, folderID: folderID, show: show, renamingFolder: $renamingFolder)
+                LibraryRows(library: library, folderID: folderID, show: show, resume: nil, renamingFolder: $renamingFolder)
             }
         }
         .navigationTitle(folder?.name ?? "")
@@ -254,6 +259,7 @@ private struct LibraryRows: View {
     let library: LibraryStore
     let folderID: UUID?
     let show: (Book) -> Void
+    let resume: ((Book) -> Void)?
     @Binding var renamingFolder: Folder?
     @State private var drag: LibraryDrag?
     @State private var highlightedTarget: LibraryDropTarget?
@@ -288,6 +294,7 @@ private struct LibraryRows: View {
         return ScrollView {
             LazyVStack(spacing: 0) {
                 if folderID == nil {
+                    continueListening(catalog)
                     if !catalog.favoriteBookIDs.isEmpty {
                         favorites(catalog.favoriteBooks)
                     }
@@ -325,6 +332,7 @@ private struct LibraryRows: View {
         return ScrollView {
             LazyVStack(spacing: 12) {
                 if folderID == nil {
+                    continueListening(catalog)
                     if !catalog.favoriteBookIDs.isEmpty {
                         Text("Favorites")
                             .font(.headline)
@@ -433,6 +441,45 @@ private struct LibraryRows: View {
               case .library(.book(let id)) = source,
               catalog.items(in: folderID).contains(.book(id)) else { return nil }
         return source
+    }
+
+    @ViewBuilder
+    private func continueListening(_ catalog: LibraryCatalog) -> some View {
+        if let resume, let book = catalog.continueListeningBook {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Continue listening")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(book.title)
+                            .font(.headline)
+                        if let chapters = book.chapters, let chapter = book.chapter(at: book.position) {
+                            Text("Chapter \(chapter.index + 1) · \(chapters[chapter.index].title)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let duration = PlaybackTime.knownDuration(book.duration) {
+                            Text("\(audiobookTime(duration - book.position)) remaining")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Button {
+                        resume(book)
+                    } label: {
+                        Label("Resume", systemImage: "play.fill")
+                            .frame(minHeight: 32)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel("Resume \(book.title)")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(.quaternary, in: .rect(cornerRadius: 12))
+            }
+            .padding(.bottom, 8)
+        }
     }
 
     private func favorites(_ books: [Book]) -> some View {

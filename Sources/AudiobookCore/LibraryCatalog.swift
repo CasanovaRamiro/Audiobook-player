@@ -37,6 +37,14 @@ public struct LibraryCatalog: Codable, Sendable {
         return favoriteBookIDs.compactMap { booksByID[$0] }
     }
 
+    public var continueListeningBook: Book? {
+        books.lazy.compactMap { book -> (book: Book, played: Date)? in
+            guard let played = book.lastPlayed else { return nil }
+            if let duration = PlaybackTime.knownDuration(book.duration), book.position >= duration { return nil }
+            return (book, played)
+        }.max { $0.played < $1.played }?.book
+    }
+
     init(books: [Book] = []) {
         self.books = books
         folders = []
