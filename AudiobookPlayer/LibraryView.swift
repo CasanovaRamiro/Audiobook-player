@@ -8,6 +8,7 @@ struct LibraryView: View {
     let library: LibraryStore
     let playback: PlaybackController
     @Binding var appearance: AppAppearance
+    @AppStorage(PlaybackController.smartRewindKey) private var smartRewindEnabled = false
 
     @State private var creatingFolder = false
     @State private var choosingFile = false
@@ -37,14 +38,17 @@ struct LibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
-                        Picker("Appearance", selection: $appearance) {
-                            ForEach(AppAppearance.allCases, id: \.self) { option in
-                                Text(option.title).tag(option)
+                        Toggle("Smart Rewind", isOn: $smartRewindEnabled)
+                        Section("Appearance") {
+                            Picker("Appearance", selection: $appearance) {
+                                ForEach(AppAppearance.allCases, id: \.self) { option in
+                                    Text(option.title).tag(option)
+                                }
                             }
+                            .pickerStyle(.inline)
                         }
-                        .pickerStyle(.inline)
                     } label: {
-                        Label("Appearance", systemImage: "circle.lefthalf.filled")
+                        Label("Settings", systemImage: "gearshape")
                     }
                 }
                 if case .ready = library.catalog {

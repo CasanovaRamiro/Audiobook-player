@@ -2,6 +2,8 @@
 
 ## Confirmed requirements
 
+- Offer a Smart Rewind setting. When enabled, resume at the saved position after a pause shorter than one minute, rewind 10 seconds after one minute to under one hour, and rewind 30 seconds after an hour or more. Clamp to the start of the book and apply once per resume. Explicit seeks and chapter jumps use the selected position. Sleep timer stops use the same rule.
+
 - Show embedded M4B chapters and start with an empty list when no chapters are embedded. In a single-file book, mark the current position or enter a timestamp, then edit or delete any marker. Save edits in the app and preserve the audio file.
 - Show timeline ticks and a Chapters list with names and start times. A chapter jump preserves the current playing or paused state. Preserve grouped MP3 playback, chapter order, and saved positions.
 
@@ -56,6 +58,8 @@
 - Use pnpm if JavaScript or TypeScript is selected.
 
 ## Assumptions
+
+- Smart Rewind defaults to off. Each book's pause time persists with its saved position, so the rule can apply after switching books or reopening the app.
 
 - The Chapters list shows markers in start-time order. Times can be entered as seconds, minutes and seconds, or hours, minutes, and seconds.
 

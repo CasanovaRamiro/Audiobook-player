@@ -29,6 +29,7 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
     public internal(set) var duration: TimeInterval?
     public internal(set) var position: TimeInterval = 0
     public internal(set) var lastPlayed: Date?
+    public internal(set) var pausedAt: Date?
     public internal(set) var folderID: UUID?
     public internal(set) var chapters: [Chapter]?
     /// A saved list replaces the embedded chapters, even when the saved list is empty.
@@ -58,6 +59,15 @@ public enum PlaybackTime {
         let position = position.isFinite ? max(0, position) : 0
         guard let duration = knownDuration(duration) else { return position }
         return min(position, duration)
+    }
+
+    public static func resumePosition(_ position: TimeInterval, pausedFor elapsed: TimeInterval) -> TimeInterval {
+        let rewind: TimeInterval = switch elapsed {
+        case 3600...: 30
+        case 60...: 10
+        default: 0
+        }
+        return clamp(position - rewind, duration: nil)
     }
 
     public static func knownDuration(_ duration: TimeInterval?) -> TimeInterval? {
