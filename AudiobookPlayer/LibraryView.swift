@@ -305,6 +305,53 @@ private struct FolderView: View {
     }
 }
 
+private struct ContinueListeningBookLabel: View {
+    let book: Book
+    let library: LibraryStore
+    @State private var embeddedMarkers: [Book.ChapterMarker] = []
+
+    private var embeddedChapterURL: URL? {
+        guard book.chapters == nil, book.chapterMarkers == nil,
+              book.audioFilePath.lowercased().hasSuffix(".m4b") else { return nil }
+        return try? library.audioURL(for: book)
+    }
+
+    var body: some View {
+        let url = embeddedChapterURL
+        HStack(spacing: 12) {
+            BookCoverView(book: book, library: library, size: 48)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(book.title)
+                    .font(.headline)
+                if let chapter = ChapterProgress(book: book, position: book.position,
+                                                 duration: book.duration, embeddedMarkers: embeddedMarkers) {
+                    Text("\(chapter.numberLabel) · \(chapter.title)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if let duration = PlaybackTime.knownDuration(book.duration) {
+                    Text("\(audiobookTime(duration - book.position)) remaining")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .contentShape(Rectangle())
+        .task(id: url) {
+            guard let url else { return }
+            let markers = (try? await AudioImport.embeddedChapters(at: url)) ?? []
+            guard !Task.isCancelled else { return }
+            embeddedMarkers = markers
+        }
+    }
+}
+
 private struct LibraryRows: View {
     let library: LibraryStore
     let folderID: UUID?
@@ -541,23 +588,14 @@ private struct LibraryRows: View {
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 12) {
-                        BookCoverView(book: book, library: library, size: 48)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(book.title)
-                                .font(.headline)
-                            if let chapters = book.chapters, let chapter = book.chapter(at: book.position) {
-                                Text("Chapter \(chapter.index + 1) · \(chapters[chapter.index].title)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if let duration = PlaybackTime.knownDuration(book.duration) {
-                                Text("\(audiobookTime(duration - book.position)) remaining")
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                    Button {
+                        show(book)
+                    } label: {
+                        ContinueListeningBookLabel(book: book, library: library)
+                            .id(book.id)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the player")
                     Button {
                         resume(book)
                     } label: {

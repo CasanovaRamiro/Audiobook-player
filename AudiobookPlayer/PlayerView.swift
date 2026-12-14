@@ -45,31 +45,30 @@ struct PlayerView: View {
                         EmptyView()
                     case .loading:
                         ProgressView("Opening audiobook…")
-                    case .ready(let book):
+                    case .ready(let selectedBook):
+                        let book = book ?? selectedBook
                         VStack(alignment: .leading, spacing: 12) {
-                            if let chapters = book.chapters,
-                               let chapter = book.chapter(at: scrubPreview ?? playback.position) {
+                            if let chapter = ChapterProgress(book: book, position: scrubPreview ?? playback.position,
+                                                              duration: playback.duration, embeddedMarkers: embeddedMarkers) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("Chapter \(chapter.index + 1) of \(chapters.count)")
+                                    chapter.numberLabel
                                         .font(.subheadline.monospacedDigit())
                                         .foregroundStyle(.secondary)
-                                    Text(chapters[chapter.index].title)
+                                    Text(chapter.title)
                                         .font(.headline)
                                 }
                                 .accessibilityElement(children: .combine)
                             }
                             progress(markers: markers ?? [], embeddedMarkers: embeddedMarkers)
-                            if book.chapters == nil {
-                                if markers != nil {
-                                    Button {
-                                        bookSheet = .chapters
-                                    } label: {
-                                        Label("Chapters", systemImage: "list.bullet")
-                                    }
-                                    .buttonStyle(.bordered)
-                                } else {
-                                    ProgressView("Loading chapters…")
+                            if book.chapters != nil || markers != nil {
+                                Button {
+                                    bookSheet = .chapters
+                                } label: {
+                                    Label("Chapters", systemImage: "list.bullet")
                                 }
+                                .buttonStyle(.bordered)
+                            } else {
+                                ProgressView("Loading chapters…")
                             }
                         }
                         VStack(spacing: 12) {
