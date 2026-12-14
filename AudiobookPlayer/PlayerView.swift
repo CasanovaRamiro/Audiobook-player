@@ -18,6 +18,7 @@ struct PlayerView: View {
         case metadata
         case move
         case chapters
+        case history
 
         var id: Self { self }
     }
@@ -87,11 +88,23 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(24)
             }
+            .safeAreaInset(edge: .bottom) {
+                if playback.canUndoJump {
+                    Button(action: playback.undoLastJump) {
+                        Label("Undo Jump", systemImage: "arrow.uturn.backward")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(.bar)
+                }
+            }
             .navigationTitle("Player")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let book {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItemGroup(placement: .topBarLeading) {
                         Menu {
                             let isFavorite = library.isFavorite(book.id)
                             Button(isFavorite ? "Unfavorite" : "Favorite") {
@@ -106,6 +119,11 @@ struct PlayerView: View {
                             }
                         } label: {
                             Label("Audiobook actions", systemImage: "ellipsis")
+                        }
+                        Button {
+                            bookSheet = .history
+                        } label: {
+                            Label("Listening History", systemImage: "clock.arrow.circlepath")
                         }
                     }
                 }
@@ -123,6 +141,8 @@ struct PlayerView: View {
                     case .chapters:
                         ChapterListView(bookID: book.id, embeddedMarkers: embeddedChapters?.markers ?? [],
                                         library: library, playback: playback)
+                    case .history:
+                        ListeningHistoryView(bookID: book.id, library: library, playback: playback)
                     }
                 }
             }
@@ -415,6 +435,69 @@ struct PlayerView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+private struct ListeningHistoryView: View {
+    let bookID: UUID
+    let library: LibraryStore
+    let playback: PlaybackController
+    @Environment(\.dismiss) private var dismiss
+
+    private var entries: [Book.ListeningHistoryEntry] {
+        library.books.first { $0.id == bookID }?.listeningHistory ?? []
+    }
+
+    private var canJump: Bool {
+        if case .ready(let book) = playback.selection { return book.id == bookID }
+        return false
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if entries.isEmpty {
+                    Text("No listening history yet.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(entries) { entry in
+                    Button {
+                        playback.jump(to: entry.position, in: bookID)
+                        dismiss()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(audiobookTime(entry.position))
+                                .font(.headline.monospacedDigit())
+                            Text(reason(for: entry.kind))
+                            Text(entry.timestamp.formatted(date: .abbreviated, time: .shortened))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canJump)
+                    .accessibilityHint("Jump to this position")
+                }
+            }
+            .navigationTitle("Listening History")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func reason(for kind: Book.ListeningHistoryEntry.Kind) -> LocalizedStringKey {
+        switch kind {
+        case .sessionStarted: "Playback started"
+        case .sessionStopped: "Playback stopped"
+        case .sleepTimerStopped: "Sleep timer stopped playback"
+        case .beforeJump: "Before a jump"
+        }
     }
 }
 

@@ -59,6 +59,31 @@ struct LibraryStoreTests {
         #expect(try Data(contentsOf: unrelated) == Data("unrelated audio".utf8))
     }
 
+    @Test func recentListeningHistorySurvivesReopeningForItsBook() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let book = try #require(store.books.first)
+        let other = try #require(store.books.last)
+        #expect(book.listeningHistory == nil)
+
+        let earlier = (0..<100).map { offset in
+            Book.ListeningHistoryEntry(position: TimeInterval(offset), kind: .sessionStarted,
+                                       timestamp: Date(timeIntervalSince1970: TimeInterval(offset)))
+        }
+        try store.saveProgress(for: book.id, position: 100, duration: 3600, historyEntries: earlier)
+        let beforeJump = Book.ListeningHistoryEntry(position: 100, kind: .beforeJump)
+        try store.saveProgress(for: book.id, position: 100, duration: 3600, historyEntries: [beforeJump])
+        try store.saveProgress(for: book.id, position: 260, duration: 3600)
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        let restored = try #require(reopened.books.first { $0.id == book.id })
+        #expect(restored.position == 260)
+        #expect(restored.listeningHistory == [beforeJump] + Array(earlier.dropFirst().reversed()))
+        #expect(reopened.books.first { $0.id == other.id }?.listeningHistory == nil)
+    }
+
     @Test func chapterMarkerEditsAndAnEmptyListSurviveReopening() async throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }

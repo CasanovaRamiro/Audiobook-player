@@ -5,6 +5,10 @@
 - In the Chapters list for a single-file audiobook, preview and copy a prompt that asks an external AI tool for chapter names, recording-specific start times, and sources. Include the known title, narrator, edition, and duration. Ask for unknown starts to be left blank.
 - Paste and edit chapter suggestions offline. Apply only chapters with verified start times. Keep untimed chapters as drafts. Preserve existing markers unless the owner explicitly chooses to replace them.
 
+- Keep recent listening history for each book across launches. Record playback starts, playback stops, sleep timer stops, and the position immediately before a major jump. Open **Listening History** from the player to see the current book's entries and select a position.
+- A chapter or history selection is a major jump when it moves playback. A committed scrub, 1- or 5-minute skip, or corresponding accessibility adjustment is a major jump when the actual movement after clamping is at least 30 seconds. Routine 15-second skips and automatic Smart Rewind do not add jump entries.
+- Offer **Undo Jump** directly in the player after a major jump. The pre-jump position stays in history after Undo expires. Selecting a history entry and using Undo are explicit seeks. They land at the selected position, clear Smart Rewind's pause timestamp, and preserve the playing or paused state.
+
 - Offer a Smart Rewind setting. When enabled, resume at the saved position after a pause shorter than one minute, rewind 10 seconds after one minute to under one hour, and rewind 30 seconds after an hour or more. Clamp to the start of the book and apply once per resume. Explicit seeks and chapter jumps use the selected position. Sleep timer stops use the same rule.
 
 - Show embedded M4B chapters and start with an empty list when no chapters are embedded. In a single-file book, mark the current position or enter a timestamp, then edit or delete any marker. Save edits in the app and preserve the audio file.
@@ -73,6 +77,8 @@
 - Suggestions at the same parsed start time conflict. Repeated titles are allowed. In merge mode, an existing marker takes precedence at the same start time. Malformed rows and invalid times can be corrected or removed during review.
 - Unapplied suggestions can be saved as drafts for the current book. Narrator and edition can be supplied for the prompt without editing the library record.
 
+- Keep the 100 most recent listening history entries per book. Offer Undo for 10 seconds after the latest major jump in the current book.
+
 - Smart Rewind defaults to off. Each book's pause time persists with its saved position, so the rule can apply after switching books or reopening the app.
 
 - The Chapters list shows markers in start-time order. Times can be entered as seconds, minutes and seconds, or hours, minutes, and seconds.
@@ -105,6 +111,9 @@ These translate the user's description into observable checks. The approved impl
 - Open a single-file M4B or MP3, preview and copy its chapter prompt, then paste a response while offline. Review the source and edit a suggestion. Verify a start time and confirm it appears in the Chapters list and on the timeline after applying.
 - Paste a blank start, a malformed line, a time beyond the book, and a start matching an embedded or manually saved marker. Confirm merge keeps the existing markers. Reopen the book and confirm the unapplied suggestions are still available.
 - Choose to replace an existing list, cancel at the confirmation, then retry and confirm. Check that the resulting list contains the verified suggestions and that playback and saved position behave as before.
+
+- Play and pause a book, then let a sleep timer stop active playback. Open **Listening History** and check that the newest entries show their positions, date and time, and reasons. Check that a different book has its own entries and that entries survive reopening the app.
+- Use a major jump and immediately select **Undo Jump**. Let Undo expire after another jump, then return to the pre-jump position from history. Check that 15-second skips and long skips clamped to less than 30 seconds leave no jump entries. With Smart Rewind enabled, select a history entry while paused, then play from that exact position.
 
 - Import a supported sample M4B from Files and find it in the library.
 - Play and pause the imported book.

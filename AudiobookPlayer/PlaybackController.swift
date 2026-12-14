@@ -26,12 +26,25 @@ final class PlaybackController {
         var startsPlayback = false
     }
 
-    static let smartRewindKey = "smartRewindEnabled"
-
-    private enum PlaybackStart: Equatable {
-        case whenReady
-        case whenPlaying
+    private struct UndoJump {
+        let bookID: UUID
+        let entry: Book.ListeningHistoryEntry
+        let deadline: ContinuousClock.Instant
     }
+
+    private enum PlaybackSession {
+        case whenReady
+        case starting
+        case listening
+    }
+
+    private enum SeekTarget {
+        case absolute(TimeInterval)
+        case relative(TimeInterval)
+    }
+
+    static let smartRewindKey = "smartRewindEnabled"
+    private static let majorJumpDistance: TimeInterval = 30
 
     private(set) var selection: Selection = .none
     private(set) var position: TimeInterval = 0
@@ -39,6 +52,9 @@ final class PlaybackController {
     private(set) var isPlaying = false
     private(set) var issue: String?
     private(set) var sleepDeadline: ContinuousClock.Instant?
+    private var undoJump: UndoJump?
+
+    var canUndoJump: Bool { undoJump != nil }
 
     private let library: LibraryStore
     private let player = AVPlayer()
@@ -47,7 +63,9 @@ final class PlaybackController {
     @ObservationIgnored private var sleepTimerTask: Task<Void, Never>?
     @ObservationIgnored private var pendingSeek: PendingSeek?
     @ObservationIgnored private var pausedAt: Date?
-    @ObservationIgnored private var playbackStart: PlaybackStart?
+    @ObservationIgnored private var playbackSession: PlaybackSession?
+    @ObservationIgnored private var unsavedHistory: [UUID: [Book.ListeningHistoryEntry]] = [:]
+    @ObservationIgnored private var undoJumpTask: Task<Void, Never>?
     @ObservationIgnored private var reachedPlaybackEnd = false
     @ObservationIgnored private var nextSave = ContinuousClock.now
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
@@ -75,6 +93,7 @@ final class PlaybackController {
 
     isolated deinit {
         sleepTimerTask?.cancel()
+        undoJumpTask?.cancel()
         openingTask?.cancel()
         if let timeObservation { player.removeTimeObserver(timeObservation) }
         if let endObservation { NotificationCenter.default.removeObserver(endObservation) }
@@ -89,12 +108,12 @@ final class PlaybackController {
             case .ready:
                 if startPlaying {
                     play(fromSavedPosition: true)
-                } else if playbackStart == .whenReady {
-                    playbackStart = nil
+                } else if playbackSession == .whenReady {
+                    playbackSession = nil
                 }
                 return
             case .loading:
-                playbackStart = startPlaying ? .whenReady : nil
+                playbackSession = startPlaying ? .whenReady : nil
                 return
             case .none, .failed:
                 break
@@ -107,7 +126,7 @@ final class PlaybackController {
             saveProgress()
         }
         resetPlayer()
-        playbackStart = startPlaying ? .whenReady : nil
+        playbackSession = startPlaying ? .whenReady : nil
         selection = .loading(book)
         position = book.position
         pausedAt = book.pausedAt
@@ -210,7 +229,7 @@ final class PlaybackController {
             player.currentItem?.cancelPendingSeeks()
             if !isPlaying { saveProgress() }
         }
-        pause()
+        pause(recording: .sleepTimerStopped)
         cancelSleepTimer()
     }
 
@@ -249,19 +268,71 @@ final class PlaybackController {
     }
 
     func skip(by offset: TimeInterval) {
-        guard case .ready = selection else { return }
-        refreshPosition()
-        seekToSelectedPosition(position + offset)
+        seekToSelectedPosition(.relative(offset), minimumHistoryDistance: Self.majorJumpDistance)
     }
 
     func seek(to position: TimeInterval) {
-        guard case .ready = selection, duration != nil else { return }
-        seekToSelectedPosition(position)
+        guard duration != nil else { return }
+        seekToSelectedPosition(.absolute(position), minimumHistoryDistance: Self.majorJumpDistance)
     }
 
-    private func seekToSelectedPosition(_ position: TimeInterval) {
+    func jump(to position: TimeInterval, in bookID: UUID) {
+        guard selection.book?.id == bookID else { return }
+        seekToSelectedPosition(.absolute(position), minimumHistoryDistance: 0)
+    }
+
+    func undoLastJump() {
+        guard let undoJump else { return }
+        clearUndoJump()
+        guard undoJump.bookID == selection.book?.id, .now < undoJump.deadline else { return }
+        seekToSelectedPosition(.absolute(undoJump.entry.position), minimumHistoryDistance: nil)
+    }
+
+    private func seekToSelectedPosition(_ target: SeekTarget, minimumHistoryDistance: TimeInterval?) {
+        guard case .ready(let book) = selection else { return }
+        refreshPosition()
+        let requestedPosition = switch target {
+        case .absolute(let destination): destination
+        case .relative(let offset): position + offset
+        }
+        let destination = PlaybackTime.clamp(requestedPosition, duration: duration)
+        let fromTime = CMTime(seconds: position, preferredTimescale: 600)
+        let toTime = CMTime(seconds: destination, preferredTimescale: 600)
+
+        if fromTime == toTime {
+            if pausedAt != nil {
+                pausedAt = nil
+                saveProgress(for: book.id)
+            }
+            return
+        }
+
+        if let minimumHistoryDistance, abs(destination - position) >= minimumHistoryDistance {
+            recordPlaybackStart(for: book.id)
+            let entry = Book.ListeningHistoryEntry(position: position, kind: .beforeJump)
+            guard saveProgress(for: book.id, beforeJump: entry) else { return }
+            offerUndoJump(for: book.id, entry: entry)
+        }
+
         pausedAt = nil
-        seekCurrentItem(to: position)
+        seekCurrentItem(to: destination)
+    }
+
+    private func offerUndoJump(for bookID: UUID, entry: Book.ListeningHistoryEntry) {
+        undoJumpTask?.cancel()
+        let deadline = ContinuousClock.now + .seconds(10)
+        undoJump = UndoJump(bookID: bookID, entry: entry, deadline: deadline)
+        undoJumpTask = Task { [weak self] in
+            try? await Task.sleep(until: deadline, clock: .continuous)
+            guard !Task.isCancelled, self?.undoJump?.entry.id == entry.id else { return }
+            self?.clearUndoJump()
+        }
+    }
+
+    private func clearUndoJump() {
+        undoJumpTask?.cancel()
+        undoJumpTask = nil
+        undoJump = nil
     }
 
     func currentPosition() -> TimeInterval {
@@ -288,30 +359,43 @@ final class PlaybackController {
     }
 
     func saveProgress() {
-        saveProgress(observedPlayback: player.timeControlStatus == .playing)
+        guard case .ready(let book) = selection else { return }
+        refreshPosition()
+        recordPlaybackStart(for: book.id)
+        saveProgress(for: book.id)
     }
 
-    private func saveProgress(observedPlayback: Bool) {
-        guard case let .ready(book) = selection else { return }
-        refreshPosition()
-        let updateLastPlayed = playbackStart == .whenPlaying && observedPlayback
+    private func recordPlaybackStart(for bookID: UUID) {
+        guard playbackSession == .starting, player.timeControlStatus == .playing || reachedPlaybackEnd else { return }
+        playbackSession = .listening
+        unsavedHistory[bookID, default: []].append(.init(position: position, kind: .sessionStarted))
+    }
+
+    @discardableResult
+    private func saveProgress(for bookID: UUID, beforeJump: Book.ListeningHistoryEntry? = nil) -> Bool {
+        var history = unsavedHistory[bookID] ?? []
+        if let beforeJump { history.append(beforeJump) }
+        nextSave = .now.advanced(by: .seconds(5))
         do {
             try library.saveProgress(
-                for: book.id, position: position, duration: duration ?? 0,
-                pausedAt: pausedAt, updateLastPlayed: updateLastPlayed
+                for: bookID, position: position, duration: duration ?? 0,
+                pausedAt: pausedAt, updateLastPlayed: history.contains { $0.kind == .sessionStarted },
+                historyEntries: history
             )
-            if updateLastPlayed { playbackStart = nil }
+            unsavedHistory[bookID] = nil
             issue = nil
+            return true
         } catch {
-            issue = "Listening progress could not be saved."
+            issue = beforeJump == nil ? "Listening progress could not be saved."
+                : "Listening history could not be saved. Try the jump again."
+            return false
         }
-        nextSave = .now.advanced(by: .seconds(5))
     }
 
     private func itemStatusChanged(id: UUID) {
         guard id == itemID, let item = player.currentItem, let book = selection.book else { return }
         if item.status == .failed {
-            saveProgress()
+            if isPlaying { pause() } else { saveProgress() }
             fail(book, message: item.error?.localizedDescription ?? "This audiobook could not be played.")
             return
         }
@@ -328,7 +412,7 @@ final class PlaybackController {
     private func markReady(_ book: Book) {
         selection = .ready(book)
         setRemoteCommandsEnabled(true)
-        if playbackStart == .whenReady { play(fromSavedPosition: true) }
+        if playbackSession == .whenReady { play(fromSavedPosition: true) }
     }
 
     private func seekCurrentItem(to requestedPosition: TimeInterval) {
@@ -372,7 +456,7 @@ final class PlaybackController {
     private func play(fromSavedPosition: Bool = false) {
         expireSleepTimerIfNeeded()
         guard case .ready = selection, !isPlaying else { return }
-        playbackStart = nil
+        playbackSession = nil
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio)
@@ -409,20 +493,25 @@ final class PlaybackController {
 
     private func startPlayer() {
         player.volume = sleepVolume
-        playbackStart = .whenPlaying
+        playbackSession = .starting
         player.play()
-        if player.timeControlStatus == .playing { saveProgress(observedPlayback: true) }
+        if player.timeControlStatus == .playing { saveProgress() }
     }
 
-    private func pause() {
-        guard case .ready = selection, isPlaying else { return }
-        let observedPlayback = reachedPlaybackEnd || player.timeControlStatus == .playing
+    private func pause(recording reason: Book.ListeningHistoryEntry.Kind = .sessionStopped) {
+        guard case .ready(let book) = selection, isPlaying else { return }
+        refreshPosition()
+        recordPlaybackStart(for: book.id)
         player.pause()
         pendingSeek?.startsPlayback = false
         isPlaying = false
         pausedAt = .now
-        saveProgress(observedPlayback: observedPlayback)
-        playbackStart = nil
+        refreshPosition()
+        if playbackSession == .listening {
+            unsavedHistory[book.id, default: []].append(.init(position: position, kind: reason))
+        }
+        playbackSession = nil
+        saveProgress(for: book.id)
         updateNowPlaying()
     }
 
@@ -431,8 +520,8 @@ final class PlaybackController {
         if isPlaying, pendingSeek == nil, player.timeControlStatus == .paused {
             pause()
         } else {
-            if playbackStart == .whenPlaying, player.timeControlStatus == .playing {
-                saveProgress(observedPlayback: true)
+            if playbackSession == .starting, player.timeControlStatus == .playing {
+                saveProgress()
             }
             updateNowPlaying()
         }
@@ -448,7 +537,7 @@ final class PlaybackController {
         if isPlaying {
             pause()
         } else {
-            saveProgress(observedPlayback: true)
+            saveProgress()
             updateNowPlaying()
         }
     }
@@ -464,7 +553,8 @@ final class PlaybackController {
         openingTask = nil
         pendingSeek = nil
         pausedAt = nil
-        playbackStart = nil
+        playbackSession = nil
+        clearUndoJump()
         reachedPlaybackEnd = false
         statusObservation = nil
         if let endObservation { NotificationCenter.default.removeObserver(endObservation) }
