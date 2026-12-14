@@ -204,6 +204,42 @@ struct LibraryStoreTests {
         #expect(try Data(contentsOf: audioURL) == originalAudio)
     }
 
+    @Test func metadataEditsPreserveCurrentCatalogState() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let original = try #require(store.books.first)
+        #expect(original.metadata == BookMetadata(title: original.title))
+        let audioURL = try store.audioURL(for: original)
+        let audio = Data("original audiobook bytes".utf8)
+        try audio.write(to: audioURL)
+        let markers = [Book.ChapterMarker(title: "Chapter One", start: 0)]
+        try store.saveChapterMarkers(markers, for: original.id)
+        try store.saveProgress(for: original.id, position: 246, duration: 3600)
+
+        let draft = BookMetadata(title: " New Title ", author: " Author ", narrator: " Narrator ",
+                                 series: " Series ", description: " First line.\nSecond line. ")
+        let edited = try store.saveBookMetadata(draft, for: original.id)
+        #expect(edited.metadata == BookMetadata(title: "New Title", author: "Author", narrator: "Narrator",
+                                               series: "Series", description: "First line.\nSecond line."))
+        #expect(edited.id == original.id)
+        #expect(edited.position == 246)
+        #expect(edited.chapterMarkers == markers)
+        #expect(try store.audioURL(for: edited) == audioURL)
+        #expect(try Data(contentsOf: audioURL) == audio)
+        #expect(LibraryStore(directory: sandbox.library).books.first == edited)
+
+        let renamed = try store.renameBook(for: original.id, to: original.title)
+        #expect(renamed.author == edited.author)
+        var cleared = renamed.metadata
+        cleared.author = " \t"
+        let updated = try store.saveBookMetadata(cleared, for: original.id)
+        #expect(updated.author == nil)
+        #expect(updated.narrator == edited.narrator)
+        #expect(LibraryStore(directory: sandbox.library).books.first == updated)
+    }
+
     @Test func twoBooksCanShareARenamedTitle() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }

@@ -57,7 +57,15 @@
 - Deliver a minimal end-to-end working slice, then small verified increments.
 - Use pnpm if JavaScript or TypeScript is selected.
 
+## Book metadata editing requirements
+
+- Extend the player's existing title editor to support title, author, narrator, series, and description. Manual edits work offline and preserve book identity, audio, and listening progress.
+- Preview the external metadata prompt before copying it. Parse and review the response offline, and let the owner choose which fields to apply.
+
 ## Assumptions
+
+- The metadata response is one JSON object. An omitted, null, or blank value appears as “No suggestion.” Filling an empty field starts selected. Replacing an entered value requires selecting it in the preview.
+- Applying suggestions updates the current draft. Save writes it to the catalog. Clearing an optional field is a manual edit, and the title remains required.
 
 - Smart Rewind defaults to off. Each book's pause time persists with its saved position, so the rule can apply after switching books or reopening the app.
 

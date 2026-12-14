@@ -215,13 +215,27 @@ public final class LibraryStore {
     }
 
     public func renameBook(for id: UUID, to title: String) throws -> Book {
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { throw LibraryError.invalidTitle }
+        try editBookMetadata(for: id) { $0.title = title }
+    }
+
+    public func saveBookMetadata(_ metadata: BookMetadata, for id: UUID) throws -> Book {
+        try editBookMetadata(for: id) { $0 = metadata }
+    }
+
+    private func editBookMetadata(for id: UUID, edit: (inout BookMetadata) -> Void) throws -> Book {
         guard case .ready(var library) = catalog,
               let index = library.books.firstIndex(where: { $0.id == id }) else {
             throw LibraryError.missingBook
         }
+        var metadata = library.books[index].metadata
+        edit(&metadata)
+        let normalized = metadata.normalized
+        guard let title = normalized.title else { throw LibraryError.invalidTitle }
         library.books[index].title = title
+        library.books[index].author = normalized.author
+        library.books[index].narrator = normalized.narrator
+        library.books[index].series = normalized.series
+        library.books[index].description = normalized.description
         try writeCatalog(library)
         return library.books[index]
     }

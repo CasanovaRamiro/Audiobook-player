@@ -269,8 +269,8 @@ final class PlaybackController {
         return position
     }
 
-    func renameBook(for id: UUID, to title: String) throws {
-        let book = try library.renameBook(for: id, to: title)
+    func saveBookMetadata(_ metadata: BookMetadata, for id: UUID) throws {
+        let book = try library.saveBookMetadata(metadata, for: id)
         guard selection.book?.id == id else { return }
 
         switch selection {
