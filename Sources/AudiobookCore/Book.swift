@@ -1,6 +1,12 @@
 import Foundation
 
 public struct Book: Codable, Identifiable, Equatable, Sendable {
+    public enum ListeningStatus: CaseIterable, Hashable, Sendable {
+        case notStarted
+        case inProgress
+        case finished
+    }
+
     public struct Chapter: Codable, Equatable, Sendable {
         public let title: String
         public let audioFilePath: String
@@ -61,6 +67,14 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
     public internal(set) var chapterMarkers: [ChapterMarker]?
     public internal(set) var chapterDrafts: [ChapterSuggestion]?
     public internal(set) var listeningHistory: [ListeningHistoryEntry]?
+    // Older catalogs infer completion from their saved position until it is changed or progress is saved.
+    var isFinished: Bool? = false
+
+    public var listeningStatus: ListeningStatus {
+        let legacyFinished = PlaybackTime.knownDuration(duration).map { position >= $0 } ?? false
+        if isFinished ?? legacyFinished { return .finished }
+        return lastPlayed != nil || position > 0 ? .inProgress : .notStarted
+    }
 
     public var metadata: BookMetadata {
         BookMetadata(title: title, author: author, narrator: narrator, series: series, description: description)

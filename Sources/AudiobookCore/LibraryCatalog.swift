@@ -39,8 +39,7 @@ public struct LibraryCatalog: Codable, Sendable {
 
     public var continueListeningBook: Book? {
         books.lazy.compactMap { book -> (book: Book, played: Date)? in
-            guard let played = book.lastPlayed else { return nil }
-            if let duration = PlaybackTime.knownDuration(book.duration), book.position >= duration { return nil }
+            guard let played = book.lastPlayed, book.listeningStatus != .finished else { return nil }
             return (book, played)
         }.max { $0.played < $1.played }?.book
     }
@@ -131,10 +130,11 @@ public struct LibraryCatalog: Codable, Sendable {
         }
     }
 
-    public func items(in folderID: UUID?) -> [LibraryItemID] {
+    public func items(in folderID: UUID?, matching status: Book.ListeningStatus? = nil) -> [LibraryItemID] {
         let members = Set(
             folders.filter { $0.parentID == folderID }.map { LibraryItemID.folder($0.id) }
-                + books.filter { $0.folderID == folderID }.map { .book($0.id) }
+                + books.filter { $0.folderID == folderID && (status == nil || $0.listeningStatus == status) }
+                    .map { .book($0.id) }
         )
         return order.filter { members.contains($0) }
     }
