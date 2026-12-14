@@ -6,6 +6,8 @@
 - Show embedded covers in the library and player for existing and newly imported audiobooks. Covers work offline.
 - Use the same book icon in both places when embedded artwork is missing or unreadable.
 
+- Give the single-file Chapters list more room per chapter. Show the duration when the chapter end is known, and distinguish earlier, current, and upcoming chapters.
+
 - In the Chapters list for a single-file audiobook, preview and copy a prompt that asks an external AI tool for chapter names, recording-specific start times, and sources. Include the known title, narrator, edition, and duration. Ask for unknown starts to be left blank.
 - Paste and edit chapter suggestions offline. Apply only chapters with verified start times. Keep untimed chapters as drafts. Preserve existing markers unless the owner explicitly chooses to replace them.
 
@@ -88,6 +90,8 @@
 
 - Place remaining time below the timeline labels and let the estimates stack when space is tight. Show the estimates for the preview position during scrubbing.
 
+- Derive chapter status from the current playback position. Use Earlier for chapters whose end the position has passed or reached, Current for the chapter at the position, and Ahead for later chapters. Earlier describes position in the book.
+
 - The metadata response is one JSON object. An omitted, null, or blank value appears as “No suggestion.” Filling an empty field starts selected. Replacing an entered value requires selecting it in the preview.
 - Applying suggestions updates the current draft. Save writes it to the catalog. Clearing an optional field is a manual edit, and the title remains required.
 - Chapter paste-back uses one `start | title | source` line per chapter. The start and source can be blank. The owner confirms each valid start after checking the recording or its source.
@@ -127,6 +131,8 @@
 ## Draft acceptance checks
 
 These translate the user's description into observable checks. The approved implementation plan is in `docs/implementation-plan.md`; current results are in `docs/verification.md`.
+
+- Open Chapters partway through an M4B. Check that long titles have room to wrap and rows show readable durations and start times. Check that the current chapter stands out, earlier chapters have checkmarks, and upcoming chapters are visibly distinct. Jump to an earlier chapter, reopen the list, and confirm the indicators follow the new position.
 
 - Open a single-file M4B or MP3, preview and copy its chapter prompt, then paste a response while offline. Review the source and edit a suggestion. Verify a start time and confirm it appears in the Chapters list and on the timeline after applying.
 - Paste a blank start, a malformed line, a time beyond the book, and a start matching an embedded or manually saved marker. Confirm merge keeps the existing markers. Reopen the book and confirm the unapplied suggestions are still available.
