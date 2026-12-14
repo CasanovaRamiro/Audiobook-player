@@ -221,7 +221,7 @@ struct PlayerView: View {
 
     private func bookHeading(_ book: Book) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            BookCoverView(book: book, library: library, size: 112)
+            BookCoverView(book: book, library: library, size: 144, allowsPreview: true)
             Text(book.title)
                 .font(.largeTitle.bold())
                 .accessibilityAddTraits(.isHeader)
