@@ -349,17 +349,29 @@ public final class LibraryStore {
         try writeCatalog(library)
     }
 
+    public func setFinished(for id: UUID, isFinished: Bool) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        guard let index = library.books.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingBook }
+        guard library.books[index].isFinished != isFinished else { return }
+        library.books[index].isFinished = isFinished
+        try writeCatalog(library)
+    }
+
     public func saveProgress(
         for id: UUID,
         position: TimeInterval,
         duration: TimeInterval,
         pausedAt: Date? = nil,
         updateLastPlayed: Bool = true,
-        historyEntries: [Book.ListeningHistoryEntry] = []
+        historyEntries: [Book.ListeningHistoryEntry] = [],
+        finishedPlayback: Bool = false
     ) throws {
         guard case .ready(var library) = catalog,
               let index = library.books.firstIndex(where: { $0.id == id }) else {
             throw LibraryError.missingBook
+        }
+        if finishedPlayback || library.books[index].isFinished == nil {
+            library.books[index].isFinished = finishedPlayback || library.books[index].listeningStatus == .finished
         }
         library.books[index].duration = PlaybackTime.knownDuration(duration) ?? library.books[index].duration
         library.books[index].position = PlaybackTime.clamp(position, duration: library.books[index].duration)

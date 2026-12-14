@@ -16,6 +16,7 @@ struct LibraryView: View {
     @State private var chapterSelection: ChapterSelection?
     @State private var showingPlayer = false
     @State private var renamingFolder: Folder?
+    @State private var listeningStatus: Book.ListeningStatus?
 
     var body: some View {
         NavigationStack {
@@ -33,7 +34,8 @@ struct LibraryView: View {
             }
             .navigationTitle("Audiobooks")
             .navigationDestination(for: UUID.self) { folderID in
-                FolderView(folderID: folderID, library: library, show: show, renamingFolder: $renamingFolder)
+                FolderView(folderID: folderID, library: library, show: show,
+                           renamingFolder: $renamingFolder, listeningStatus: $listeningStatus)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -53,6 +55,7 @@ struct LibraryView: View {
                 }
                 if case .ready = library.catalog {
                     ToolbarItemGroup(placement: .topBarTrailing) {
+                        ListeningStatusFilter(selection: $listeningStatus)
                         Button {
                             creatingFolder = true
                         } label: {
@@ -142,7 +145,38 @@ struct LibraryView: View {
                 description: Text("Import one M4B or MP3 file, or group multiple MP3 files as chapters.")
             )
         } else {
-            LibraryRows(library: library, folderID: nil, show: show, resume: resume, renamingFolder: $renamingFolder)
+            LibraryRows(library: library, folderID: nil, show: show, resume: resume,
+                        listeningStatus: listeningStatus, renamingFolder: $renamingFolder)
+        }
+    }
+}
+
+private struct ListeningStatusFilter: View {
+    @Binding var selection: Book.ListeningStatus?
+
+    var body: some View {
+        Menu {
+            Picker("Listening status", selection: $selection) {
+                Text("All").tag(nil as Book.ListeningStatus?)
+                ForEach(Book.ListeningStatus.allCases, id: \.self) { status in
+                    Text(status.title).tag(Optional(status))
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label("Filter by listening status", systemImage: selection == nil
+                  ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+        }
+        .accessibilityValue(selection?.title ?? "All")
+    }
+}
+
+private extension Book.ListeningStatus {
+    var title: String {
+        switch self {
+        case .notStarted: "Not Started"
+        case .inProgress: "In Progress"
+        case .finished: "Finished"
         }
     }
 }
@@ -224,6 +258,7 @@ private struct FolderView: View {
     let library: LibraryStore
     let show: (Book) -> Void
     @Binding var renamingFolder: Folder?
+    @Binding var listeningStatus: Book.ListeningStatus?
 
     @State private var creatingFolder = false
 
@@ -236,12 +271,14 @@ private struct FolderView: View {
             if children.isEmpty, books.isEmpty {
                 ContentUnavailableView("Empty folder", systemImage: "folder")
             } else {
-                LibraryRows(library: library, folderID: folderID, show: show, resume: nil, renamingFolder: $renamingFolder)
+                LibraryRows(library: library, folderID: folderID, show: show, resume: nil,
+                            listeningStatus: listeningStatus, renamingFolder: $renamingFolder)
             }
         }
         .navigationTitle(folder?.name ?? "")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                ListeningStatusFilter(selection: $listeningStatus)
                 Button {
                     creatingFolder = true
                 } label: {
@@ -260,6 +297,7 @@ private struct LibraryRows: View {
     let folderID: UUID?
     let show: (Book) -> Void
     let resume: ((Book) -> Void)?
+    let listeningStatus: Book.ListeningStatus?
     @Binding var renamingFolder: Folder?
     @State private var drag: LibraryDrag?
     @State private var highlightedTarget: LibraryDropTarget?
@@ -268,11 +306,17 @@ private struct LibraryRows: View {
     var body: some View {
         if case .ready(let catalog) = library.catalog {
             Group {
-                if #available(iOS 27.0, *) {
+                if let listeningStatus {
+                    filteredRows(catalog, matching: listeningStatus)
+                } else if #available(iOS 27.0, *) {
                     nativeRows(catalog)
                 } else {
                     legacyRows(catalog)
                 }
+            }
+            .onChange(of: listeningStatus) {
+                drag = nil
+                highlightedTarget = nil
             }
             .onDisappear {
                 drag = nil
@@ -286,6 +330,42 @@ private struct LibraryRows: View {
             } message: {
                 Text(issue ?? "")
             }
+        }
+    }
+
+    private func filteredRows(_ catalog: LibraryCatalog, matching status: Book.ListeningStatus) -> some View {
+        let items = catalog.items(in: folderID, matching: status)
+        let favoriteBooks = folderID == nil ? catalog.favoriteBooks.filter { $0.listeningStatus == status } : []
+        return ScrollView {
+            LazyVStack(spacing: 12) {
+                if folderID == nil {
+                    continueListening(catalog)
+                    if !favoriteBooks.isEmpty {
+                        favoritesHeading
+                        ForEach(favoriteBooks, content: bookButton)
+                        Divider()
+                    }
+                    importStatus
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ForEach(items, id: \.self) { item in
+                    switch item {
+                    case .folder(let id):
+                        if let folder = catalog.folders.first(where: { $0.id == id }) {
+                            folderRowContent(folder)
+                        }
+                    case .book(let id):
+                        if let book = catalog.books.first(where: { $0.id == id }) {
+                            bookButton(book)
+                        }
+                    }
+                }
+                if items.isEmpty, favoriteBooks.isEmpty {
+                    ContentUnavailableView("No matching audiobooks", systemImage: "books.vertical")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
     }
 
@@ -334,10 +414,7 @@ private struct LibraryRows: View {
                 if folderID == nil {
                     continueListening(catalog)
                     if !catalog.favoriteBookIDs.isEmpty {
-                        Text("Favorites")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityAddTraits(.isHeader)
+                        favoritesHeading
                         nativeCollection(catalog.favoriteBookIDs.map { NativeLibraryItem(id: .favorite($0)) }, catalog: catalog)
                         Divider()
                     }
@@ -502,12 +579,16 @@ private struct LibraryRows: View {
             }
             insertion(.insertFavorite(before: nil))
         } header: {
-            Text("Favorites")
-                .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            favoritesHeading
                 .padding(.top, 8)
-                .accessibilityAddTraits(.isHeader)
         }
+    }
+
+    private var favoritesHeading: some View {
+        Text("Favorites")
+            .font(.headline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder
@@ -588,18 +669,18 @@ private struct LibraryRows: View {
     }
 
     private func bookButton(_ book: Book) -> some View {
-        Button {
+        let status = book.listeningStatus.title
+        let detail = book.position > 0 ? "\(status) · Saved at \(audiobookTime(book.position))" : status
+        return Button {
             show(book)
         } label: {
             HStack(spacing: 12) {
                 BookCoverView(book: book, library: library, size: 44)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(book.title)
-                    if book.position > 0 {
-                        Text("Saved at \(audiobookTime(book.position))")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -669,7 +750,7 @@ private struct LibraryRows: View {
     }
 
     private func place(_ item: LibraryDragItem, at target: LibraryDropTarget) {
-        guard case .ready(let catalog) = library.catalog else { return }
+        guard listeningStatus == nil, case .ready(let catalog) = library.catalog else { return }
         do {
             switch (target, item) {
             case (.insert(let next), .library(let source)):

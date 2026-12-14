@@ -59,6 +59,47 @@ struct LibraryStoreTests {
         #expect(try Data(contentsOf: unrelated) == Data("unrelated audio".utf8))
     }
 
+    @Test func listeningStatusDistinguishesLegacyEndPositionsFromNewSeeks() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let data = try Data(contentsOf: sandbox.catalog)
+        var books = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        books[0]["position"] = 3600
+        try JSONSerialization.data(withJSONObject: books).write(to: sandbox.catalog)
+
+        let store = LibraryStore(directory: sandbox.library)
+        let legacy = try #require(store.books.first)
+        let untouched = try #require(store.books.last)
+        #expect(legacy.listeningStatus == .finished)
+        #expect(untouched.listeningStatus == .notStarted)
+
+        try store.saveProgress(for: legacy.id, position: 0, duration: 3700)
+        try store.saveProgress(for: untouched.id, position: 3600, duration: 3600, updateLastPlayed: false)
+        let afterSeek = try #require(store.books.last)
+        #expect(afterSeek.listeningStatus == .inProgress)
+        #expect(afterSeek.lastPlayed == nil)
+        guard case .ready(let sought) = store.catalog else {
+            Issue.record("Expected the catalog to remain available after seeking")
+            return
+        }
+        #expect(sought.continueListeningBook == nil)
+
+        try store.saveProgress(for: untouched.id, position: 3600, duration: 3600, finishedPlayback: true)
+        #expect(store.books.last?.listeningStatus == .finished)
+        try store.setFinished(for: untouched.id, isFinished: false)
+
+        guard case .ready(let reopened) = LibraryStore(directory: sandbox.library).catalog else {
+            Issue.record("Expected the catalog to reopen")
+            return
+        }
+        #expect(reopened.books.first?.listeningStatus == .finished)
+        #expect(reopened.books.last?.listeningStatus == .inProgress)
+        #expect(reopened.continueListeningBook?.id == untouched.id)
+        #expect(reopened.continueListeningBook?.position == 3600)
+        #expect(reopened.order == sought.order)
+    }
+
     @Test func recentListeningHistorySurvivesReopeningForItsBook() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }

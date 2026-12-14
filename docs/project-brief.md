@@ -71,6 +71,14 @@
 - Deliver a minimal end-to-end working slice, then small verified increments.
 - Use pnpm if JavaScript or TypeScript is selected.
 
+## Listening status and filters
+
+- Show **Not Started**, **In Progress**, or **Finished** on each library book. A playback record or a positive saved position makes an unfinished book **In Progress**.
+- Reaching the end of the whole book makes it **Finished**. A seek to the end or a sleep stop at an earlier chapter leaves it unfinished. Existing books saved at their known duration start as **Finished**.
+- Use the book's three-dot menu to mark it finished or unfinished. Keep its saved position, folder placement, and manual order. Marking it unfinished restores the status indicated by its playback record and position.
+- Share one filter across the library, Favorites, and all folder levels. Start in **All**. Keep folders visible and matching books in their saved order. Reorder in **All**.
+- Continue listening remains independent of the filter. It chooses the most recently played book with a playback record whose status is unfinished.
+
 ## Book metadata editing requirements
 
 - Extend the player's existing title editor to support title, author, narrator, series, and description. Manual edits work offline and preserve book identity, audio, and listening progress.

@@ -111,6 +111,14 @@ struct PlayerView: View {
                             Button(isFavorite ? "Unfavorite" : "Favorite") {
                                 setFavorite(!isFavorite, for: book.id)
                             }
+                            let isFinished = book.listeningStatus == .finished
+                            Button(isFinished ? "Mark as Unfinished" : "Mark as Finished") {
+                                do {
+                                    try playback.setFinished(!isFinished, for: book.id)
+                                } catch {
+                                    bookIssue = error.localizedDescription
+                                }
+                            }
                             Button("Edit Metadata") { bookSheet = .metadata }
                             if library.folders.contains(where: { $0.id != book.folderID }) {
                                 Button("Move to Another Folder") { bookSheet = .move }
