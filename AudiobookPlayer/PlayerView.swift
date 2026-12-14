@@ -14,9 +14,10 @@ struct PlayerView: View {
     @State private var sleepMinutesInput = ""
     @State private var embeddedChapters: (bookID: UUID, markers: [Book.ChapterMarker])?
 
-    private enum BookSheet: Identifiable {
+    private enum BookSheet: Hashable, Identifiable {
         case metadata
         case move
+        case addToBook(UUID)
         case chapters
         case history
 
@@ -120,6 +121,16 @@ struct PlayerView: View {
                                 }
                             }
                             Button("Edit Metadata") { bookSheet = .metadata }
+                            if book.isStandaloneMP3 {
+                                Button("Add to Book") {
+                                    do {
+                                        try playback.requirePausedForAddToBook(book.id)
+                                        bookSheet = .addToBook(book.id)
+                                    } catch {
+                                        bookIssue = error.localizedDescription
+                                    }
+                                }
+                            }
                             if library.folders.contains(where: { $0.id != book.folderID }) {
                                 Button("Move to Another Folder") { bookSheet = .move }
                             }
@@ -141,16 +152,24 @@ struct PlayerView: View {
                 }
             }
             .sheet(item: $bookSheet) { sheet in
-                if let book = currentBook {
-                    switch sheet {
-                    case .metadata:
+                switch sheet {
+                case .metadata:
+                    if let book = currentBook {
                         BookMetadataEditor(book: book, playback: playback)
-                    case .move:
+                    }
+                case .move:
+                    if let book = currentBook {
                         MoveBookView(bookID: book.id, library: library)
-                    case .chapters:
+                    }
+                case .addToBook(let sourceID):
+                    AddToBookView(sourceID: sourceID, library: library, playback: playback)
+                case .chapters:
+                    if let book = currentBook {
                         ChapterListView(bookID: book.id, embeddedMarkers: embeddedChapters?.markers ?? [],
                                         library: library, playback: playback)
-                    case .history:
+                    }
+                case .history:
+                    if let book = currentBook {
                         ListeningHistoryView(bookID: book.id, library: library, playback: playback)
                     }
                 }

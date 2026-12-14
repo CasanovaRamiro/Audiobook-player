@@ -81,6 +81,14 @@
 - Share one filter across the library, Favorites, and all folder levels. Start in **All**. Keep folders visible and matching books in their saved order. Reorder in **All**.
 - Continue listening remains independent of the filter. It chooses the most recently played book with a playback record whose status is unfinished.
 
+## Add to Book requirements
+
+- From the player’s three-dot menu, add a standalone MP3 to an existing grouped MP3 book. Choose any slot in the destination’s chapter order. The new chapter uses the standalone book’s title.
+- Before confirming, review the resulting chapter order and both books’ saved positions before and after the move. The review discloses that the standalone entry and its favorite, metadata, custom markers, chapter drafts, and listening history will be removed.
+- A previously played destination keeps its place in the existing audio. Its listening history moves with the existing audio. An append leaves the old end at the new chapter’s start.
+- A destination that has never played inherits the standalone book’s position within the inserted chapter, along with its last-played and pause times.
+- Pause the standalone book before adding it. Confirmation saves the chapter and removes the standalone entry together. Cancellation or a failed save keeps both books. A successful move opens the updated destination paused.
+
 ## Book metadata editing requirements
 
 - Extend the player's existing title editor to support title, author, narrator, series, and description. Manual edits work offline and preserve book identity, audio, and listening progress.

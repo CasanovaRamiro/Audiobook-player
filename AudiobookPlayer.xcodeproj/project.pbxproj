@@ -18,6 +18,7 @@
 		A10000000000000000000009 /* ChapterListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* ChapterListView.swift */; };
 		A1000000000000000000000A /* ChapterAssistanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* ChapterAssistanceView.swift */; };
 		A1000000000000000000000B /* BookCoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* BookCoverView.swift */; };
+		A1000000000000000000000C /* AddToBookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* AddToBookView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -33,6 +34,7 @@
 		A2000000000000000000000A /* ChapterListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterListView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000B /* ChapterAssistanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterAssistanceView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000C /* BookCoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookCoverView.swift; sourceTree = "<group>"; };
+		A2000000000000000000000D /* AddToBookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToBookView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -67,6 +69,7 @@
 				A20000000000000000000005 /* PlayerView.swift */,
 				A2000000000000000000000A /* ChapterListView.swift */,
 				A2000000000000000000000B /* ChapterAssistanceView.swift */,
+				A2000000000000000000000D /* AddToBookView.swift */,
 				A20000000000000000000006 /* Assets.xcassets */,
 				A20000000000000000000007 /* Info.plist */,
 			);
@@ -166,6 +169,7 @@
 				A10000000000000000000004 /* PlaybackController.swift in Sources */,
 				A10000000000000000000005 /* PlayerView.swift in Sources */,
 				A10000000000000000000009 /* ChapterListView.swift in Sources */,
+				A1000000000000000000000C /* AddToBookView.swift in Sources */,
 				A1000000000000000000000A /* ChapterAssistanceView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

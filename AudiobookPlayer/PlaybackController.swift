@@ -134,6 +134,27 @@ final class PlaybackController {
         } else if pendingSeek != nil || issue != nil {
             saveProgress()
         }
+        load(book, startPlaying: startPlaying)
+    }
+
+    func requirePausedForAddToBook(_ sourceID: UUID) throws {
+        guard selection.book?.id == sourceID, !isPlaying, pendingSeek == nil, playbackSession == nil else {
+            throw AddToBookPlaybackError()
+        }
+    }
+
+    func addToBook(_ review: LibraryStore.AddToBookReview) throws {
+        try requirePausedForAddToBook(review.source.id)
+        let destination = try library.addToBook(review)
+        unsavedHistory[review.source.id] = nil
+        load(destination, startPlaying: false)
+    }
+
+    private struct AddToBookPlaybackError: LocalizedError {
+        var errorDescription: String? { "Pause the standalone MP3 and try again." }
+    }
+
+    private func load(_ book: Book, startPlaying: Bool) {
         resetPlayer()
         playbackSession = startPlaying ? .whenReady : nil
         selection = .loading(book)
