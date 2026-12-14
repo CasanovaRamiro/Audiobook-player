@@ -23,6 +23,7 @@ struct AudiobookPlayerApp: App {
                 .preferredColorScheme(appearance.colorScheme)
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .background { playback.saveProgress() }
+                    if phase == .active { playback.expireSleepTimerIfNeeded() }
                 }
         }
     }
