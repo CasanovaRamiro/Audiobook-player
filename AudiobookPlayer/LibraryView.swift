@@ -451,18 +451,21 @@ private struct LibraryRows: View {
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(book.title)
-                            .font(.headline)
-                        if let chapters = book.chapters, let chapter = book.chapter(at: book.position) {
-                            Text("Chapter \(chapter.index + 1) · \(chapters[chapter.index].title)")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let duration = PlaybackTime.knownDuration(book.duration) {
-                            Text("\(audiobookTime(duration - book.position)) remaining")
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        BookCoverView(book: book, library: library, size: 48)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(book.title)
+                                .font(.headline)
+                            if let chapters = book.chapters, let chapter = book.chapter(at: book.position) {
+                                Text("Chapter \(chapter.index + 1) · \(chapters[chapter.index].title)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let duration = PlaybackTime.knownDuration(book.duration) {
+                                Text("\(audiobookTime(duration - book.position)) remaining")
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     Button {
@@ -588,12 +591,15 @@ private struct LibraryRows: View {
         Button {
             show(book)
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(book.title)
-                if book.position > 0 {
-                    Text("Saved at \(audiobookTime(book.position))")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                BookCoverView(book: book, library: library, size: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(book.title)
+                    if book.position > 0 {
+                        Text("Saved at \(audiobookTime(book.position))")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
