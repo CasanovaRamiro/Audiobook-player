@@ -6,11 +6,55 @@ import SwiftUI
 struct BookCoverView: View {
     let audioURLs: [URL]
     let size: CGFloat
+    let allowsPreview: Bool
     @State private var artwork: BookArtwork?
+    @State private var isShowingPreview = false
+
+    private var loadedImage: CGImage? {
+        guard let artwork, artwork.audioURLs == audioURLs else { return nil }
+        return artwork.image
+    }
 
     var body: some View {
+        let image = loadedImage
         Group {
-            if let artwork, artwork.audioURLs == audioURLs, let image = artwork.image {
+            if allowsPreview, let image {
+                Button {
+                    isShowingPreview = true
+                } label: {
+                    thumbnail(image)
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(7)
+                                .background(.black.opacity(0.6), in: Circle())
+                                .padding(8)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(.rect(cornerRadius: size / 4))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View full-screen book cover")
+                .fullScreenCover(isPresented: $isShowingPreview) {
+                    coverPreview(image)
+                }
+            } else {
+                thumbnail(image)
+                    .accessibilityHidden(true)
+            }
+        }
+        .task(id: audioURLs) {
+            guard !Task.isCancelled else { return }
+            let cover = await BookArtworkCache.shared.artwork(for: audioURLs)
+            guard !Task.isCancelled else { return }
+            artwork = cover
+        }
+    }
+
+    private func thumbnail(_ image: CGImage?) -> some View {
+        Group {
+            if let image {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .scaledToFit()
@@ -23,19 +67,42 @@ struct BookCoverView: View {
         .frame(width: size, height: size)
         .background(.tint.opacity(0.12))
         .clipShape(.rect(cornerRadius: size / 4))
-        .accessibilityHidden(true)
-        .task(id: audioURLs) {
-            guard !Task.isCancelled else { return }
-            let cover = await BookArtworkCache.shared.artwork(for: audioURLs)
-            guard !Task.isCancelled else { return }
-            artwork = cover
+    }
+
+    private func coverPreview(_ image: CGImage) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Button {
+                isShowingPreview = false
+            } label: {
+                Label("Close", systemImage: "xmark")
+                    .font(.headline)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+
+            Image(image, scale: 1, label: Text("Book cover"))
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background {
+            Color.black.ignoresSafeArea()
+        }
+        .preferredColorScheme(.dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape) {
+            isShowingPreview = false
         }
     }
 }
 
 extension BookCoverView {
-    init(book: Book, library: LibraryStore, size: CGFloat) {
-        self.init(audioURLs: (try? library.audioURLs(for: book)) ?? [], size: size)
+    init(book: Book, library: LibraryStore, size: CGFloat, allowsPreview: Bool = false) {
+        self.init(audioURLs: (try? library.audioURLs(for: book)) ?? [], size: size, allowsPreview: allowsPreview)
     }
 }
 
