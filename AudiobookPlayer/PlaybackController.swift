@@ -21,6 +21,13 @@ final class PlaybackController {
         }
     }
 
+    private struct PendingSeek {
+        let id = UUID()
+        var startsPlayback = false
+    }
+
+    static let smartRewindKey = "smartRewindEnabled"
+
     private(set) var selection: Selection = .none
     private(set) var position: TimeInterval = 0
     private(set) var duration: TimeInterval?
@@ -33,7 +40,8 @@ final class PlaybackController {
     @ObservationIgnored private var itemID = UUID()
     @ObservationIgnored private var openingTask: Task<Void, Never>?
     @ObservationIgnored private var sleepTimerTask: Task<Void, Never>?
-    @ObservationIgnored private var seekID: UUID?
+    @ObservationIgnored private var pendingSeek: PendingSeek?
+    @ObservationIgnored private var pausedAt: Date?
     @ObservationIgnored private var nextSave = ContinuousClock.now
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var rateObservation: NSKeyValueObservation?
@@ -76,10 +84,15 @@ final class PlaybackController {
             }
         }
 
-        if isPlaying || seekID != nil || issue != nil { saveProgress() }
+        if isPlaying {
+            pause()
+        } else if pendingSeek != nil || issue != nil {
+            saveProgress()
+        }
         resetPlayer()
         selection = .loading(book)
         position = book.position
+        pausedAt = book.pausedAt
         duration = book.duration
 
         do {
@@ -174,9 +187,10 @@ final class PlaybackController {
 
     func expireSleepTimerIfNeeded() {
         guard let sleepDeadline, sleepDeadline <= .now else { return }
-        if case .ready = selection, seekID != nil {
-            seekID = nil
+        if case .ready = selection, pendingSeek != nil {
+            pendingSeek = nil
             player.currentItem?.cancelPendingSeeks()
+            if !isPlaying { saveProgress() }
         }
         pause()
         cancelSleepTimer()
@@ -219,11 +233,16 @@ final class PlaybackController {
     func skip(by offset: TimeInterval) {
         guard case .ready = selection else { return }
         refreshPosition()
-        seekCurrentItem(to: position + offset)
+        seekToSelectedPosition(position + offset)
     }
 
     func seek(to position: TimeInterval) {
         guard case .ready = selection, duration != nil else { return }
+        seekToSelectedPosition(position)
+    }
+
+    private func seekToSelectedPosition(_ position: TimeInterval) {
+        pausedAt = nil
         seekCurrentItem(to: position)
     }
 
@@ -254,7 +273,7 @@ final class PlaybackController {
         guard case let .ready(book) = selection else { return }
         refreshPosition()
         do {
-            try library.saveProgress(for: book.id, position: position, duration: duration ?? 0)
+            try library.saveProgress(for: book.id, position: position, duration: duration ?? 0, pausedAt: pausedAt)
             issue = nil
         } catch {
             issue = "Listening progress could not be saved."
@@ -269,7 +288,7 @@ final class PlaybackController {
             fail(book, message: item.error?.localizedDescription ?? "This audiobook could not be played.")
             return
         }
-        guard item.status == .readyToPlay, case .loading = selection, seekID == nil else { return }
+        guard item.status == .readyToPlay, case .loading = selection, pendingSeek == nil else { return }
         duration = PlaybackTime.knownDuration(item.duration.seconds) ?? book.duration
         position = PlaybackTime.clamp(book.position, duration: duration)
         if position > 0 {
@@ -286,18 +305,18 @@ final class PlaybackController {
 
     private func seekCurrentItem(to requestedPosition: TimeInterval) {
         guard let item = player.currentItem else { return }
-        let request = UUID()
-        seekID = request
+        let request = PendingSeek(startsPlayback: pendingSeek?.startsPlayback ?? false)
+        pendingSeek = request
         position = PlaybackTime.clamp(requestedPosition, duration: duration)
         let time = CMTime(seconds: position, preferredTimescale: 600)
         item.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { @Sendable [weak self] finished in
-            Task { @MainActor in self?.finishSeek(request, finished: finished) }
+            Task { @MainActor in self?.finishSeek(request.id, finished: finished) }
         }
     }
 
     private func finishSeek(_ request: UUID, finished: Bool) {
-        guard seekID == request else { return }
-        seekID = nil
+        guard let seek = pendingSeek, seek.id == request else { return }
+        pendingSeek = nil
         switch selection {
         case .loading(let book):
             if finished {
@@ -306,8 +325,14 @@ final class PlaybackController {
                 fail(book, message: "The saved listening position could not be restored.")
             }
         case .ready:
-            saveProgress()
-            if isPlaying, player.timeControlStatus == .paused { isPlaying = false }
+            if seek.startsPlayback {
+                saveProgress()
+                startPlayer()
+            } else if isPlaying, player.timeControlStatus == .paused {
+                pause()
+            } else {
+                saveProgress()
+            }
             if !finished { issue = "The audiobook could not move to that position." }
             updateNowPlaying()
         case .none, .failed:
@@ -328,34 +353,56 @@ final class PlaybackController {
         }
 
         refreshPosition()
-        if let duration, position >= duration { seekCurrentItem(to: 0) }
+        let previousPause = pausedAt
+        pausedAt = nil
+
+        if pendingSeek == nil {
+            if let duration, position >= duration {
+                seekCurrentItem(to: 0)
+            } else if let previousPause, UserDefaults.standard.bool(forKey: Self.smartRewindKey) {
+                let target = PlaybackTime.resumePosition(position, pausedFor: Date().timeIntervalSince(previousPause))
+                if target < position { seekCurrentItem(to: target) }
+            }
+        }
+
         issue = nil
         isPlaying = true
         nextSave = .now.advanced(by: .seconds(5))
-        player.volume = sleepVolume
-        player.play()
+        if pendingSeek != nil {
+            pendingSeek?.startsPlayback = true
+        } else {
+            if previousPause != nil { saveProgress() }
+            startPlayer()
+        }
         updateNowPlaying()
     }
 
+    private func startPlayer() {
+        player.volume = sleepVolume
+        player.play()
+    }
+
     private func pause() {
-        guard case .ready = selection else { return }
+        guard case .ready = selection, isPlaying else { return }
         player.pause()
+        pendingSeek?.startsPlayback = false
         isPlaying = false
+        pausedAt = .now
         saveProgress()
         updateNowPlaying()
     }
 
     private func playbackStatusChanged() {
         guard case .ready = selection else { return }
-        if isPlaying, seekID == nil, player.timeControlStatus == .paused {
-            isPlaying = false
-            saveProgress()
+        if isPlaying, pendingSeek == nil, player.timeControlStatus == .paused {
+            pause()
+        } else {
+            updateNowPlaying()
         }
-        updateNowPlaying()
     }
 
     private func finishPlayback(id: UUID) {
-        guard id == itemID, case .ready = selection, seekID == nil else { return }
+        guard id == itemID, case .ready = selection, pendingSeek == nil else { return }
         pause()
     }
 
@@ -368,7 +415,8 @@ final class PlaybackController {
         itemID = UUID()
         openingTask?.cancel()
         openingTask = nil
-        seekID = nil
+        pendingSeek = nil
+        pausedAt = nil
         statusObservation = nil
         if let endObservation { NotificationCenter.default.removeObserver(endObservation) }
         endObservation = nil
@@ -382,13 +430,13 @@ final class PlaybackController {
     }
 
     private func refreshPosition() {
-        guard seekID == nil else { return }
+        guard pendingSeek == nil else { return }
         let time = player.currentTime().seconds
         if time.isFinite { position = PlaybackTime.clamp(time, duration: duration) }
     }
 
     private func updatePosition() {
-        guard case .ready = selection, seekID == nil else { return }
+        guard case .ready = selection, pendingSeek == nil else { return }
         refreshPosition()
         if isPlaying, .now >= nextSave { saveProgress() }
     }

@@ -30,7 +30,8 @@ struct LibraryStoreTests {
         await store.importBook(from: sandbox.source) { _ in 3600 }
         let imported = try #require(store.books.first)
         #expect(imported.title == "Sample")
-        try store.saveProgress(for: imported.id, position: 125, duration: 3600)
+        let pausedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        try store.saveProgress(for: imported.id, position: 125, duration: 3600, pausedAt: pausedAt)
         try FileManager.default.removeItem(at: sandbox.source)
 
         let relocatedLibrary = sandbox.directory.appendingPathComponent("NewContainer")
@@ -45,10 +46,16 @@ struct LibraryStoreTests {
         let restored = try #require(reopened.books.first)
         #expect(restored.id == imported.id)
         #expect(restored.position == 125)
+        #expect(restored.pausedAt == pausedAt)
         #expect(restored.duration == 3600)
         #expect(restored.lastPlayed != nil)
         #expect(try Data(contentsOf: reopened.audioURL(for: restored)) == original)
         #expect(!FileManager.default.fileExists(atPath: orphan.path), "Interrupted import is still on disk")
+
+        try reopened.saveProgress(for: restored.id, position: 115, duration: 3600)
+        let resumed = try #require(LibraryStore(directory: relocatedLibrary).books.first)
+        #expect(resumed.position == 115)
+        #expect(resumed.pausedAt == nil)
         #expect(try Data(contentsOf: unrelated) == Data("unrelated audio".utf8))
     }
 
