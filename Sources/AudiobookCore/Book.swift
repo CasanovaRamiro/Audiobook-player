@@ -7,6 +7,22 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
         public let duration: TimeInterval
     }
 
+    public struct ChapterMarker: Codable, Identifiable, Equatable, Sendable {
+        public let id: UUID
+        public let title: String
+        public let start: TimeInterval
+
+        public init(id: UUID = UUID(), title: String, start: TimeInterval) {
+            self.id = id
+            self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.start = start
+        }
+
+        public func hasValidStart(duration: TimeInterval?) -> Bool {
+            start.isFinite && start >= 0 && (duration.map { start < $0 } ?? true)
+        }
+    }
+
     public let id: UUID
     public internal(set) var title: String
     public let audioFilePath: String
@@ -15,6 +31,8 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
     public internal(set) var lastPlayed: Date?
     public internal(set) var folderID: UUID?
     public internal(set) var chapters: [Chapter]?
+    /// A saved list replaces the embedded chapters, even when the saved list is empty.
+    public internal(set) var chapterMarkers: [ChapterMarker]?
 
     var audioFilePaths: [String] { chapters?.map(\.audioFilePath) ?? [audioFilePath] }
 

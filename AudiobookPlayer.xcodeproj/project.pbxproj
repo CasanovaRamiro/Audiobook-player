@@ -15,6 +15,7 @@
 		A10000000000000000000006 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* Assets.xcassets */; };
 		A10000000000000000000007 /* AudiobookCore in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000002 /* AudiobookCore */; };
 		A10000000000000000000008 /* BookRenameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* BookRenameView.swift */; };
+		A10000000000000000000009 /* ChapterListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* ChapterListView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -27,6 +28,7 @@
 		A20000000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A20000000000000000000008 /* AudiobookPlayer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AudiobookPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000009 /* BookRenameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookRenameView.swift; sourceTree = "<group>"; };
+		A2000000000000000000000A /* ChapterListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterListView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -58,6 +60,7 @@
 				A20000000000000000000003 /* LibraryView.swift */,
 				A20000000000000000000004 /* PlaybackController.swift */,
 				A20000000000000000000005 /* PlayerView.swift */,
+				A2000000000000000000000A /* ChapterListView.swift */,
 				A20000000000000000000006 /* Assets.xcassets */,
 				A20000000000000000000007 /* Info.plist */,
 			);
@@ -155,6 +158,7 @@
 				A10000000000000000000003 /* LibraryView.swift in Sources */,
 				A10000000000000000000004 /* PlaybackController.swift in Sources */,
 				A10000000000000000000005 /* PlayerView.swift in Sources */,
+				A10000000000000000000009 /* ChapterListView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

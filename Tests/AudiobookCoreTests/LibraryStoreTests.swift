@@ -52,6 +52,37 @@ struct LibraryStoreTests {
         #expect(try Data(contentsOf: unrelated) == Data("unrelated audio".utf8))
     }
 
+    @Test func chapterMarkerEditsAndAnEmptyListSurviveReopening() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let audio = Data("sample audio bytes".utf8)
+        try audio.write(to: sandbox.source)
+        let store = LibraryStore(directory: sandbox.library)
+        await store.importBook(from: sandbox.source) { _ in 3600 }
+        let book = try #require(store.books.first)
+        #expect(book.chapterMarkers == nil)
+        try store.saveProgress(for: book.id, position: 125, duration: 3600)
+
+        let first = Book.ChapterMarker(title: "Introduction", start: 0)
+        let second = Book.ChapterMarker(title: "Chapter 1", start: 180.5)
+        try store.saveChapterMarkers([second, first], for: book.id)
+        #expect(store.books.first?.chapterMarkers == [first, second])
+
+        let revised = Book.ChapterMarker(id: second.id, title: " Part One ", start: 179.25)
+        try store.saveChapterMarkers([revised], for: book.id)
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        let restored = try #require(reopened.books.first)
+        let markers = try #require(restored.chapterMarkers)
+        #expect(markers == [revised])
+        #expect(markers.first?.title == "Part One")
+        #expect(restored.position == 125)
+        #expect(try Data(contentsOf: reopened.audioURL(for: restored)) == audio)
+
+        try reopened.saveChapterMarkers([], for: book.id)
+        #expect(LibraryStore(directory: sandbox.library).books.first?.chapterMarkers == [])
+    }
+
     @Test func rejectedAudioIsRemovedAndOriginalIsPreserved() async throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }

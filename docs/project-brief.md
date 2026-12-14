@@ -2,6 +2,9 @@
 
 ## Confirmed requirements
 
+- Show embedded M4B chapters and start with an empty list when no chapters are embedded. In a single-file book, mark the current position or enter a timestamp, then edit or delete any marker. Save edits in the app and preserve the audio file.
+- Show timeline ticks and a Chapters list with names and start times. A chapter jump preserves the current playing or paused state. Preserve grouped MP3 playback, chapter order, and saved positions.
+
 - The owner wants to keep drag reordering and make dropping an item in the intended position easier.
 
 - U1: freely interleave books and folders at the root and in every folder using drag reordering. Persist the order across launches and preserve existing books, folder membership, chapters, and progress.
@@ -53,6 +56,8 @@
 - Use pnpm if JavaScript or TypeScript is selected.
 
 ## Assumptions
+
+- The Chapters list shows markers in start-time order. Times can be entered as seconds, minutes and seconds, or hours, minutes, and seconds.
 
 - On iOS 27, use native SwiftUI reordering so neighboring rows move aside and a placeholder previews the drop position. Save order only when the drag completes. Keep the existing interaction on older supported iOS releases. The owner requested live movement of surrounding items; the resulting drag feel awaits owner interaction acceptance.
 

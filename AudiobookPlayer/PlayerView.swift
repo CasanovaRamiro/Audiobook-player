@@ -12,10 +12,12 @@ struct PlayerView: View {
     @State private var bookIssue: String?
     @State private var isEnteringSleepDuration = false
     @State private var sleepMinutesInput = ""
+    @State private var embeddedChapters: (bookID: UUID, markers: [Book.ChapterMarker])?
 
     private enum BookSheet: Identifiable {
         case rename
         case move
+        case chapters
 
         var id: Self { self }
     }
@@ -27,6 +29,7 @@ struct PlayerView: View {
 
     var body: some View {
         let book = currentBook
+        let markers = book.flatMap(chapterMarkers)
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
@@ -52,7 +55,19 @@ struct PlayerView: View {
                                 }
                                 .accessibilityElement(children: .combine)
                             }
-                            progress
+                            progress(markers: markers ?? [])
+                            if book.chapters == nil {
+                                if markers != nil {
+                                    Button {
+                                        bookSheet = .chapters
+                                    } label: {
+                                        Label("Chapters", systemImage: "list.bullet")
+                                    }
+                                    .buttonStyle(.bordered)
+                                } else {
+                                    ProgressView("Loading chapters…")
+                                }
+                            }
                         }
                         VStack(spacing: 12) {
                             primaryControls
@@ -105,8 +120,14 @@ struct PlayerView: View {
                         BookRenameView(book: book, playback: playback)
                     case .move:
                         MoveBookView(bookID: book.id, library: library)
+                    case .chapters:
+                        ChapterListView(bookID: book.id, embeddedMarkers: embeddedChapters?.markers ?? [],
+                                        library: library, playback: playback)
                     }
                 }
+            }
+            .task(id: book?.id) {
+                if let book { await loadEmbeddedChapters(for: book) }
             }
             .alert("Custom Sleep Timer", isPresented: $isEnteringSleepDuration) {
                 TextField("Minutes", text: $sleepMinutesInput)
@@ -119,7 +140,7 @@ struct PlayerView: View {
             } message: {
                 Text("Enter 1 to 1,440 minutes.")
             }
-            .alert("Could not update audiobook", isPresented: Binding(
+            .alert("Audiobook", isPresented: Binding(
                 get: { bookIssue != nil },
                 set: { if !$0 { bookIssue = nil } }
             )) {
@@ -127,6 +148,27 @@ struct PlayerView: View {
             } message: {
                 Text(bookIssue ?? "")
             }
+        }
+    }
+
+    private func chapterMarkers(for book: Book) -> [Book.ChapterMarker]? {
+        guard book.chapters == nil else { return nil }
+        if let saved = book.chapterMarkers { return saved }
+        guard book.audioFilePath.lowercased().hasSuffix(".m4b") else { return [] }
+        return embeddedChapters?.bookID == book.id ? embeddedChapters?.markers : nil
+    }
+
+    private func loadEmbeddedChapters(for book: Book) async {
+        guard chapterMarkers(for: book) == nil, book.chapters == nil else { return }
+        do {
+            let url = try library.audioURL(for: book)
+            let markers = try await AudioImport.embeddedChapters(at: url)
+            try Task.checkCancellation()
+            embeddedChapters = (book.id, markers.sorted { $0.start < $1.start })
+        } catch {
+            guard !Task.isCancelled else { return }
+            embeddedChapters = (book.id, [])
+            bookIssue = "Embedded chapters could not be read."
         }
     }
 
@@ -200,11 +242,11 @@ struct PlayerView: View {
         }
     }
 
-    private var progress: some View {
+    private func progress(markers: [Book.ChapterMarker]) -> some View {
         let position = scrubPreview ?? playback.position
         return VStack(spacing: 0) {
             if let duration = playback.duration {
-                seekBar(position: position, duration: duration)
+                seekBar(position: position, duration: duration, markers: markers)
             }
             HStack {
                 Text(audiobookTime(position))
@@ -219,7 +261,8 @@ struct PlayerView: View {
         }
     }
 
-    private func seekBar(position: TimeInterval, duration: TimeInterval) -> some View {
+    private func seekBar(position: TimeInterval, duration: TimeInterval,
+                         markers: [Book.ChapterMarker]) -> some View {
         let thumbSize: CGFloat = 16
         return GeometryReader { geometry in
             let trackWidth = max(1, geometry.size.width - thumbSize)
@@ -234,6 +277,14 @@ struct PlayerView: View {
                     .fill(.tint)
                     .frame(width: offset, height: 6)
                     .padding(.leading, thumbSize / 2)
+                ForEach(markers.filter { $0.hasValidStart(duration: duration) }) { marker in
+                    Capsule()
+                        .fill(.primary.opacity(0.8))
+                        .frame(width: 2, height: 12)
+                        .padding(.leading, thumbSize / 2 - 1 + trackWidth * (marker.start / duration))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 Circle()
                     .fill(.tint)
                     .frame(width: thumbSize, height: thumbSize)
