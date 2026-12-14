@@ -1060,6 +1060,149 @@ struct LibraryStoreTests {
         #expect(restored.favoriteBookIDs == ids)
     }
 
+    @Test func addingFirstChapterPreservesPlayedAudioHistoryAndLibraryPlacement() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let (store, source, destination) = try await makeAddToBookLibrary(in: sandbox)
+        try store.createFolder(named: "Fiction")
+        let folder = try #require(store.folders.first)
+        try store.moveBook(for: destination.id, to: folder.id)
+        let pause = Date(timeIntervalSince1970: 1_800_000_000)
+        let beginning = Book.ListeningHistoryEntry(position: 0, kind: .sessionStarted)
+        let boundary = Book.ListeningHistoryEntry(position: 30, kind: .beforeJump)
+        let later = Book.ListeningHistoryEntry(position: 40, kind: .sessionStopped)
+        try store.saveProgress(for: destination.id, position: 0, duration: 70, pausedAt: pause,
+                               historyEntries: [beginning, boundary, later])
+        try store.saveProgress(for: source.id, position: 12, duration: 18)
+        try store.setFavorite(for: source.id, isFavorite: true)
+        try store.setFavorite(for: destination.id, isFavorite: true)
+
+        let sourceURL = try store.audioURL(for: source)
+        let oldDestinationURLs = try store.audioURLs(for: destination)
+        let catalogBeforeReview = try Data(contentsOf: sandbox.catalog)
+        let middle = try store.reviewAddToBook(sourceID: source.id, destinationID: destination.id,
+                                              insertionIndex: 1, chapterDuration: 18)
+        #expect(middle.updatedDestination.listeningHistory?.map(\.position) == [58, 48, 0])
+        let review = try store.reviewAddToBook(sourceID: source.id, destinationID: destination.id,
+                                              insertionIndex: 0, chapterDuration: 18)
+        #expect(review.source.position == 12)
+        #expect(review.destination.position == 0)
+        #expect(review.updatedDestination.position == 18)
+        #expect(review.updatedDestination.chapters?.map(\.title) == ["Standalone", "First", "Second"])
+        #expect(try Data(contentsOf: sandbox.catalog) == catalogBeforeReview)
+        let added = try store.addToBook(review)
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        guard case .ready(let catalog) = reopened.catalog else {
+            Issue.record("Expected the updated catalog to reopen")
+            return
+        }
+        #expect(catalog.books == [added])
+        #expect(added.id == destination.id)
+        #expect(added.folderID == folder.id)
+        #expect(catalog.items(in: nil) == [.folder(folder.id)])
+        #expect(catalog.items(in: folder.id) == [.book(destination.id)])
+        #expect(catalog.favoriteBookIDs == [destination.id])
+        #expect(added.duration == 88)
+        #expect(added.lastPlayed == review.destination.lastPlayed)
+        #expect(added.pausedAt == pause)
+        #expect(added.chapter(at: added.position)?.index == 1)
+        #expect(added.chapter(at: added.position)?.position == 0)
+        #expect(added.listeningHistory?.map(\.id) == [later.id, boundary.id, beginning.id])
+        #expect(added.listeningHistory?.map(\.position) == [58, 48, 18])
+        #expect(try reopened.audioURL(for: added) == sourceURL)
+        #expect(try reopened.audioURLs(for: added) == [sourceURL] + oldDestinationURLs)
+        #expect(try Data(contentsOf: sourceURL) == Data("Standalone".utf8))
+    }
+
+    @Test func neverPlayedDestinationUsesStandalonePositionWithinInsertedChapter() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let (store, source, destination) = try await makeAddToBookLibrary(in: sandbox)
+        try store.saveProgress(for: destination.id, position: 55, duration: 70, updateLastPlayed: false)
+
+        let start = try store.reviewAddToBook(sourceID: source.id, destinationID: destination.id,
+                                             insertionIndex: 1, chapterDuration: 18)
+        #expect(start.updatedDestination.position == 30)
+
+        let pause = Date(timeIntervalSince1970: 1_800_000_000)
+        try store.saveProgress(for: source.id, position: 12, duration: 18, pausedAt: pause)
+        let review = try store.reviewAddToBook(sourceID: source.id, destinationID: destination.id,
+                                              insertionIndex: 1, chapterDuration: 18)
+        #expect(review.destination.position == 55)
+        #expect(review.updatedDestination.chapters?.map(\.title) == ["First", "Standalone", "Second"])
+        let added = try store.addToBook(review)
+        #expect(added.position == 42)
+        #expect(added.lastPlayed == review.source.lastPlayed)
+        #expect(added.pausedAt == pause)
+        #expect(added.chapter(at: added.position)?.index == 1)
+        #expect(added.chapter(at: added.position)?.position == 12)
+        guard case .ready(let catalog) = LibraryStore(directory: sandbox.library).catalog else {
+            Issue.record("Expected the updated catalog to reopen")
+            return
+        }
+        #expect(catalog.continueListeningBook == added)
+    }
+
+    @Test func appendingRejectsStaleReviewMissingAudioAndFailedCatalogWrites() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let (store, source, destination) = try await makeAddToBookLibrary(in: sandbox)
+        let stale = try store.reviewAddToBook(sourceID: source.id, destinationID: destination.id,
+                                             insertionIndex: 2, chapterDuration: 18)
+        try store.saveProgress(for: destination.id, position: 70, duration: 70)
+        let previousCatalog = try Data(contentsOf: sandbox.catalog)
+        let previousBooks = store.books
+        #expect(throws: LibraryStore.AddToBookError.self) { try store.addToBook(stale) }
+        #expect(try Data(contentsOf: sandbox.catalog) == previousCatalog)
+
+        let review = try store.reviewAddToBook(sourceID: source.id, destinationID: destination.id,
+                                              insertionIndex: 2, chapterDuration: 18)
+        #expect(review.updatedDestination.position == 70)
+        let sourceURL = try store.audioURL(for: source)
+        let audioBackup = sandbox.directory.appendingPathComponent("Temporary audio")
+        try FileManager.default.moveItem(at: sourceURL, to: audioBackup)
+        #expect(throws: LibraryStore.AddToBookError.self) { try store.addToBook(review) }
+        #expect(try Data(contentsOf: sandbox.catalog) == previousCatalog)
+        try FileManager.default.moveItem(at: audioBackup, to: sourceURL)
+
+        let backup = sandbox.directory.appendingPathComponent("saved.json")
+        try FileManager.default.moveItem(at: sandbox.catalog, to: backup)
+        try FileManager.default.createDirectory(at: sandbox.catalog, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) { try store.addToBook(review) }
+        #expect(store.books == previousBooks)
+        #expect(try Data(contentsOf: backup) == previousCatalog)
+        #expect(try Data(contentsOf: sourceURL) == Data("Standalone".utf8))
+
+        try FileManager.default.removeItem(at: sandbox.catalog)
+        try FileManager.default.moveItem(at: backup, to: sandbox.catalog)
+        let added = try store.addToBook(review)
+        #expect(added.position == 70)
+        #expect(added.chapters?.map(\.title) == ["First", "Second", "Standalone"])
+        #expect(LibraryStore(directory: sandbox.library).books == [added])
+    }
+
+    private func makeAddToBookLibrary(in sandbox: Sandbox) async throws -> (
+        store: LibraryStore, source: Book, destination: Book
+    ) {
+        let files = ["Standalone", "First", "Second"].map {
+            sandbox.directory.appendingPathComponent($0 + ".mp3")
+        }
+        for file in files {
+            try Data(file.deletingPathExtension().lastPathComponent.utf8).write(to: file)
+        }
+        let store = LibraryStore(directory: sandbox.library)
+        await store.importBook(from: files[0]) { _ in 18 }
+        await store.importChapterBook(from: Array(files.dropFirst()), title: "Grouped") { url in
+            try Data(contentsOf: url) == Data("First".utf8) ? 30 : 40
+        }
+        let standalone = store.books.first { $0.isStandaloneMP3 }
+        let source = try #require(standalone)
+        let grouped = store.books.first { $0.isGroupedMP3 }
+        let destination = try #require(grouped)
+        return (store, source, destination)
+    }
+
     private struct RejectedAudio: Error {}
 
     private struct Sandbox {

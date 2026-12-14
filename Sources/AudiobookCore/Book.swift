@@ -39,7 +39,7 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
 
         public let id: UUID
         public let timestamp: Date
-        public let position: TimeInterval
+        public internal(set) var position: TimeInterval
         public let kind: Kind
 
         public init(position: TimeInterval, kind: Kind, timestamp: Date = .now) {
@@ -56,7 +56,7 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
     public internal(set) var narrator: String?
     public internal(set) var series: String?
     public internal(set) var description: String?
-    public let audioFilePath: String
+    public internal(set) var audioFilePath: String
     public internal(set) var duration: TimeInterval?
     public internal(set) var position: TimeInterval = 0
     public internal(set) var lastPlayed: Date?
@@ -78,6 +78,15 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
 
     public var metadata: BookMetadata {
         BookMetadata(title: title, author: author, narrator: narrator, series: series, description: description)
+    }
+
+    public var isStandaloneMP3: Bool {
+        chapters == nil && audioFilePath.lowercased().hasSuffix(".mp3")
+    }
+
+    public var isGroupedMP3: Bool {
+        guard let chapters, chapters.count >= 2 else { return false }
+        return chapters.allSatisfy { $0.audioFilePath.lowercased().hasSuffix(".mp3") }
     }
 
     var audioFilePaths: [String] { chapters?.map(\.audioFilePath) ?? [audioFilePath] }
