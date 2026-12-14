@@ -90,6 +90,45 @@ struct LibraryStoreTests {
         #expect(LibraryStore(directory: sandbox.library).books.first?.chapterMarkers == [])
     }
 
+    @Test func applyingChapterSuggestionsPreservesMarkersAndDraftsUntilExplicitReplacement() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try Data("sample audio bytes".utf8).write(to: sandbox.source)
+        let store = LibraryStore(directory: sandbox.library)
+        await store.importBook(from: sandbox.source) { _ in 3600 }
+        let book = try #require(store.books.first)
+        let embedded = Book.ChapterMarker(title: "Introduction", start: 0)
+        let collision = ChapterSuggestion(timestamp: "0:00", title: "Replacement", source: "Source")
+        let newChapter = ChapterSuggestion(timestamp: "1:00", title: "Chapter 1", source: "")
+        let untimed = ChapterSuggestion(timestamp: "", title: "Chapter 2", source: "Source")
+
+        try store.saveChapterDrafts([collision, newChapter, untimed], for: book.id)
+        #expect(LibraryStore(directory: sandbox.library).books.first?.chapterMarkers == nil)
+
+        try store.applyChapterSuggestions([collision, newChapter, untimed], confirmed: [collision, newChapter],
+                                          replacing: false, embeddedMarkers: [embedded], playbackDuration: nil,
+                                          for: book.id)
+        let reopened = LibraryStore(directory: sandbox.library)
+        let merged = try #require(reopened.books.first)
+        #expect(merged.chapterMarkers?.first == embedded)
+        #expect(merged.chapterMarkers?.map(\.start) == [0, 60])
+        #expect(merged.chapterDrafts == [collision, untimed])
+
+        #expect(throws: (any Error).self) {
+            try reopened.applyChapterSuggestions([collision, untimed], confirmed: [],
+                                                 replacing: true, embeddedMarkers: [embedded], playbackDuration: nil,
+                                                 for: book.id)
+        }
+        #expect(LibraryStore(directory: sandbox.library).books.first == merged)
+
+        try reopened.applyChapterSuggestions([collision, untimed], confirmed: [collision],
+                                             replacing: true, embeddedMarkers: [embedded], playbackDuration: nil,
+                                             for: book.id)
+        let replaced = try #require(LibraryStore(directory: sandbox.library).books.first)
+        #expect(replaced.chapterMarkers?.map(\.title) == ["Replacement"])
+        #expect(replaced.chapterDrafts == [untimed])
+    }
+
     @Test func rejectedAudioIsRemovedAndOriginalIsPreserved() async throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }

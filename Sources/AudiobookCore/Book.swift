@@ -38,12 +38,17 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
     public internal(set) var chapters: [Chapter]?
     /// A saved list replaces the embedded chapters, even when the saved list is empty.
     public internal(set) var chapterMarkers: [ChapterMarker]?
+    public internal(set) var chapterDrafts: [ChapterSuggestion]?
 
     public var metadata: BookMetadata {
         BookMetadata(title: title, author: author, narrator: narrator, series: series, description: description)
     }
 
     var audioFilePaths: [String] { chapters?.map(\.audioFilePath) ?? [audioFilePath] }
+
+    public func resolvedChapterMarkers(embedded: [ChapterMarker], duration: TimeInterval?) -> [ChapterMarker] {
+        chapterMarkers ?? embedded.filter { $0.hasValidStart(duration: duration) }
+    }
 
     public func chapter(at position: TimeInterval) -> (index: Int, position: TimeInterval)? {
         guard let chapters else { return nil }

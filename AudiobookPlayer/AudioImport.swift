@@ -52,6 +52,30 @@ enum AudioImport {
         return try NeroChapterList.read(from: url)
     }
 
+    static func recordingDetails(at url: URL) async -> (narrator: String?, edition: String?) {
+        let asset = AVURLAsset(url: url)
+        let items = (try? await asset.load(.metadata)) ?? []
+        var narrator: String?
+        var edition: String?
+        for item in items {
+            var labels = (item.key as? String)?.lowercased()
+                .split(whereSeparator: { "./:".contains($0) }).suffix(1).map(String.init) ?? []
+            if item.identifier == .id3MetadataUserText,
+               let attributes = try? await item.load(.extraAttributes) {
+                labels.append(contentsOf: attributes.values.compactMap {
+                    ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                })
+            }
+            guard labels.contains("narrator") || labels.contains("edition"),
+                  let value = (try? await item.load(.stringValue))?
+                    .trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { continue }
+            if narrator == nil && labels.contains("narrator") { narrator = value }
+            if edition == nil && labels.contains("edition") { edition = value }
+            if narrator != nil && edition != nil { break }
+        }
+        return (narrator, edition)
+    }
+
     static func chapterDuration(of url: URL) async throws -> TimeInterval? {
         try await chapterAudio(at: url).range.duration.seconds
     }

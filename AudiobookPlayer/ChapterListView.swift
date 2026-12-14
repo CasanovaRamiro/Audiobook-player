@@ -9,13 +9,25 @@ struct ChapterListView: View {
     let playback: PlaybackController
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ChapterDraft?
+    @State private var assistance: Assistance?
     @State private var issue: String?
 
+    private enum Assistance: Identifiable {
+        case prompt
+        case paste
+        case drafts
+
+        var id: Self { self }
+    }
+
     private var book: Book? { library.books.first { $0.id == bookID } }
-    private var duration: TimeInterval? { playback.duration ?? book?.duration }
+    private var playbackDuration: TimeInterval? {
+        playback.selection.book?.id == bookID ? PlaybackTime.knownDuration(playback.duration) : nil
+    }
+    private var duration: TimeInterval? { playbackDuration ?? book?.duration }
 
     private var markers: [Book.ChapterMarker] {
-        book?.chapterMarkers ?? embeddedMarkers.filter { $0.hasValidStart(duration: duration) }
+        book?.resolvedChapterMarkers(embedded: embeddedMarkers, duration: duration) ?? []
     }
 
     var body: some View {
@@ -43,7 +55,7 @@ struct ChapterListView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .disabled(playback.duration == nil)
+                            .disabled(playbackDuration == nil)
                             Button {
                                 draft = ChapterDraft(marker: marker)
                             } label: {
@@ -66,9 +78,25 @@ struct ChapterListView: View {
                         let position = playback.currentPosition()
                         draft = ChapterDraft(title: nextTitle, start: position, duration: duration)
                     }
-                    .disabled(playback.duration == nil || playback.position >= (duration ?? 0))
+                    .disabled(playbackDuration == nil || playback.position >= (duration ?? 0))
                     Button("Enter timestamp", systemImage: "clock") {
                         draft = ChapterDraft(title: nextTitle)
+                    }
+                }
+
+                Section("Chapter assistance") {
+                    Button("Copy chapters prompt", systemImage: "doc.on.doc") { assistance = .prompt }
+                    Button("Paste chapters", systemImage: "doc.on.clipboard") { assistance = .paste }
+                    if let drafts = book?.chapterDrafts, !drafts.isEmpty {
+                        Button {
+                            assistance = .drafts
+                        } label: {
+                            Label {
+                                LabeledContent("Review chapter drafts", value: String(drafts.count))
+                            } icon: {
+                                Image(systemName: "list.bullet.clipboard")
+                            }
+                        }
                     }
                 }
             }
@@ -88,6 +116,17 @@ struct ChapterListView: View {
                         updated.append(marker)
                     }
                     try library.saveChapterMarkers(updated, for: bookID)
+                }
+            }
+            .sheet(item: $assistance) { assistance in
+                if let book {
+                    switch assistance {
+                    case .prompt:
+                        ChapterPromptView(title: book.title, duration: duration, audioURL: try? library.audioURL(for: book))
+                    case .paste, .drafts:
+                        ChapterReviewView(book: book, library: library, playback: playback,
+                                          embeddedMarkers: embeddedMarkers, startPasting: assistance == .paste)
+                    }
                 }
             }
             .alert("Could not delete chapter", isPresented: Binding(
@@ -199,7 +238,7 @@ private struct ChapterEditorView: View {
             return
         }
         let input = timestamp.trimmingCharacters(in: .whitespacesAndNewlines)
-        let start = input == draft.timestamp ? draft.start : Self.parseTime(input)
+        let start = input == draft.timestamp ? draft.start : ChapterTimestamp.parse(input)
         guard let start else {
             issue = "Enter a valid start time."
             return
@@ -215,23 +254,5 @@ private struct ChapterEditorView: View {
         } catch {
             issue = error.localizedDescription
         }
-    }
-
-    private static func parseTime(_ input: String) -> TimeInterval? {
-        let parts = input.split(separator: ":", omittingEmptySubsequences: false)
-        guard (1...3).contains(parts.count), let last = parts.last,
-              !last.isEmpty, last.utf8.allSatisfy({ (48...57).contains($0) || $0 == 46 }),
-              let seconds = Double(last), seconds.isFinite,
-              parts.count == 1 || seconds < 60 else { return nil }
-
-        var total = seconds
-        var unit: TimeInterval = 60
-        for part in parts.dropLast().reversed() {
-            guard !part.isEmpty, part.utf8.allSatisfy({ (48...57).contains($0) }),
-                  let value = Int(part), unit != 60 || parts.count != 3 || value < 60 else { return nil }
-            total += Double(value) * unit
-            unit *= 60
-        }
-        return total
     }
 }

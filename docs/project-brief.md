@@ -2,6 +2,9 @@
 
 ## Confirmed requirements
 
+- In the Chapters list for a single-file audiobook, preview and copy a prompt that asks an external AI tool for chapter names, recording-specific start times, and sources. Include the known title, narrator, edition, and duration. Ask for unknown starts to be left blank.
+- Paste and edit chapter suggestions offline. Apply only chapters with verified start times. Keep untimed chapters as drafts. Preserve existing markers unless the owner explicitly chooses to replace them.
+
 - Offer a Smart Rewind setting. When enabled, resume at the saved position after a pause shorter than one minute, rewind 10 seconds after one minute to under one hour, and rewind 30 seconds after an hour or more. Clamp to the start of the book and apply once per resume. Explicit seeks and chapter jumps use the selected position. Sleep timer stops use the same rule.
 
 - Show embedded M4B chapters and start with an empty list when no chapters are embedded. In a single-file book, mark the current position or enter a timestamp, then edit or delete any marker. Save edits in the app and preserve the audio file.
@@ -66,6 +69,9 @@
 
 - The metadata response is one JSON object. An omitted, null, or blank value appears as “No suggestion.” Filling an empty field starts selected. Replacing an entered value requires selecting it in the preview.
 - Applying suggestions updates the current draft. Save writes it to the catalog. Clearing an optional field is a manual edit, and the title remains required.
+- Chapter paste-back uses one `start | title | source` line per chapter. The start and source can be blank. The owner confirms each valid start after checking the recording or its source.
+- Suggestions at the same parsed start time conflict. Repeated titles are allowed. In merge mode, an existing marker takes precedence at the same start time. Malformed rows and invalid times can be corrected or removed during review.
+- Unapplied suggestions can be saved as drafts for the current book. Narrator and edition can be supplied for the prompt without editing the library record.
 
 - Smart Rewind defaults to off. Each book's pause time persists with its saved position, so the rule can apply after switching books or reopening the app.
 
@@ -95,6 +101,10 @@
 ## Draft acceptance checks
 
 These translate the user's description into observable checks. The approved implementation plan is in `docs/implementation-plan.md`; current results are in `docs/verification.md`.
+
+- Open a single-file M4B or MP3, preview and copy its chapter prompt, then paste a response while offline. Review the source and edit a suggestion. Verify a start time and confirm it appears in the Chapters list and on the timeline after applying.
+- Paste a blank start, a malformed line, a time beyond the book, and a start matching an embedded or manually saved marker. Confirm merge keeps the existing markers. Reopen the book and confirm the unapplied suggestions are still available.
+- Choose to replace an existing list, cancel at the confirmation, then retry and confirm. Check that the resulting list contains the verified suggestions and that playback and saved position behave as before.
 
 - Import a supported sample M4B from Files and find it in the library.
 - Play and pause the imported book.
