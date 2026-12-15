@@ -29,6 +29,19 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
+    public struct Bookmark: Codable, Identifiable, Equatable, Sendable {
+        public let id: UUID
+        public internal(set) var position: TimeInterval
+        public let note: String?
+
+        public init(id: UUID = UUID(), position: TimeInterval, note: String? = nil) {
+            self.id = id
+            self.position = position
+            let text = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.note = text?.isEmpty == false ? text : nil
+        }
+    }
+
     public struct ListeningHistoryEntry: Codable, Identifiable, Equatable, Sendable {
         public enum Kind: String, Codable, Sendable {
             case sessionStarted
@@ -81,6 +94,7 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
     public internal(set) var chapterMarkers: [ChapterMarker]?
     public internal(set) var chapterDrafts: [ChapterSuggestion]?
     public internal(set) var listeningHistory: [ListeningHistoryEntry]?
+    public internal(set) var bookmarks: [Bookmark]?
     // Older catalogs infer completion from their saved position until it is changed or progress is saved.
     var isFinished: Bool? = false
 

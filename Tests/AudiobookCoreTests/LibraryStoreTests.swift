@@ -129,6 +129,25 @@ struct LibraryStoreTests {
         #expect(LibraryStore(directory: sandbox.library).books.map(\.playbackSpeed) == [.normal, .normal])
     }
 
+    @Test func bookmarksAndNotesReopenWithoutChangingProgress() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let book = try #require(store.books.first)
+        let bookmark = Book.Bookmark(position: 50)
+        try store.saveBookmark(bookmark, for: book.id)
+        let edited = Book.Bookmark(id: bookmark.id, position: 50, note: " Revisit this ")
+        try store.saveBookmark(edited, for: book.id)
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        #expect(reopened.books.first?.bookmarks == [edited])
+        #expect(reopened.books.first?.bookmarks?.first?.note == "Revisit this")
+        try reopened.removeBookmark(bookmark.id, for: book.id)
+        #expect(reopened.books.first?.bookmarks == [])
+        #expect(reopened.books.first?.position == book.position)
+    }
+
     @Test func interruptedFirstImportIsRemovedWhenCatalogIsAbsent() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }

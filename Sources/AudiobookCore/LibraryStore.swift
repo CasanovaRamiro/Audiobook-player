@@ -428,6 +428,18 @@ public final class LibraryStore {
             shifted.position = remap(entry.position)
             return shifted
         }
+        var bookmarks: [Book.Bookmark] = destination.bookmarks?.map { bookmark in
+            var shifted = bookmark
+            shifted.position = remap(bookmark.position)
+            return shifted
+        } ?? []
+        if case .standalone(let book) = source {
+            bookmarks += (book.bookmarks ?? []).map { bookmark in
+                Book.Bookmark(position: insertionStart + PlaybackTime.clamp(bookmark.position, duration: chapterDuration),
+                              note: bookmark.note)
+            }
+        }
+        updatedDestination.bookmarks = bookmarks.isEmpty ? Optional<[Book.Bookmark]>.none : bookmarks
         return AddToBookReview(source: source, destination: destination,
                                updatedDestination: updatedDestination, insertionIndex: insertionIndex)
     }
@@ -557,6 +569,33 @@ public final class LibraryStore {
         }
         guard bookIDs != previous else { return }
         library.favoriteBookIDs = bookIDs
+        try writeCatalog(library)
+    }
+
+    public func saveBookmark(_ bookmark: Book.Bookmark, for id: UUID) throws {
+        guard case .ready(var library) = catalog,
+              let index = library.books.firstIndex(where: { $0.id == id }) else {
+            throw LibraryError.missingBook
+        }
+        guard bookmark.position.isFinite, bookmark.position >= 0 else { throw LibraryError.invalidBookmark }
+        var bookmarks = library.books[index].bookmarks ?? []
+        if let existing = bookmarks.firstIndex(where: { $0.id == bookmark.id }) {
+            bookmarks[existing] = bookmark
+        } else {
+            bookmarks.append(bookmark)
+        }
+        library.books[index].bookmarks = bookmarks
+        try writeCatalog(library)
+    }
+
+    public func removeBookmark(_ bookmarkID: UUID, for id: UUID) throws {
+        guard case .ready(var library) = catalog,
+              let index = library.books.firstIndex(where: { $0.id == id }) else {
+            throw LibraryError.missingBook
+        }
+        guard let bookmarks = library.books[index].bookmarks,
+              bookmarks.contains(where: { $0.id == bookmarkID }) else { return }
+        library.books[index].bookmarks = bookmarks.filter { $0.id != bookmarkID }
         try writeCatalog(library)
     }
 
@@ -742,6 +781,7 @@ public final class LibraryStore {
         case invalidTitle
         case invalidChapterSelection
         case invalidChapterDuration
+        case invalidBookmark
         case invalidChapterMarkers
         case noConfirmedChapters
         case missingBook
@@ -759,6 +799,7 @@ public final class LibraryStore {
             case .invalidTitle: "Enter a title for this audiobook."
             case .invalidChapterSelection: "Choose at least two MP3 files to import as chapters."
             case .invalidChapterDuration: "Each MP3 chapter must have a known playback duration."
+            case .invalidBookmark: "The current listening position can’t be bookmarked."
             case .invalidChapterMarkers: "Enter a name and a start time within the audiobook."
             case .noConfirmedChapters: "Confirm at least one chapter with a start time that can be applied."
             case .missingBook: "This audiobook is unavailable in the library."
