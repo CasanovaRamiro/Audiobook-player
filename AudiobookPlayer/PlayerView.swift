@@ -20,6 +20,7 @@ struct PlayerView: View {
         case addToBook(UUID)
         case chapters
         case history
+        case bookmarks(UUID)
 
         var id: Self { self }
     }
@@ -119,6 +120,24 @@ struct PlayerView: View {
                                     bookIssue = error.localizedDescription
                                 }
                             }
+                            Picker("Playback Speed", selection: Binding(
+                                get: { book.playbackSpeed },
+                                set: { speed in
+                                    do {
+                                        try playback.setPlaybackSpeed(speed, for: book.id)
+                                    } catch {
+                                        bookIssue = error.localizedDescription
+                                    }
+                                }
+                            )) {
+                                ForEach(Book.PlaybackSpeed.allCases, id: \.self) { speed in
+                                    Text(speed.multiplier.formatted() + "×").tag(speed)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            Button("Bookmarks", systemImage: "bookmark") {
+                                bookSheet = .bookmarks(book.id)
+                            }
                             Button("Edit Metadata") { bookSheet = .metadata }
                             if book.isStandaloneMP3 {
                                 Button("Add to Book") {
@@ -167,6 +186,8 @@ struct PlayerView: View {
                         ChapterListView(bookID: book.id, embeddedMarkers: embeddedChapters?.markers ?? [],
                                         library: library, playback: playback)
                     }
+                case .bookmarks(let bookID):
+                    BookmarksView(bookID: bookID, library: library, playback: playback)
                 case .history:
                     if let book = currentBook {
                         ListeningHistoryView(bookID: book.id, library: library, playback: playback)
@@ -261,7 +282,7 @@ struct PlayerView: View {
                     }
                 case .endOfChapter(let end, _):
                     Text("End of chapter")
-                    sleepCountdown(end - playback.position)
+                    sleepCountdown((end - playback.position) / (currentBook?.playbackSpeed.multiplier ?? 1))
                 }
                 HStack {
                     Button("Cancel", action: playback.cancelSleepTimer)
@@ -560,4 +581,103 @@ private struct ListeningHistoryView: View {
 func audiobookTime(_ seconds: TimeInterval) -> String {
     let pattern: Duration.TimeFormatStyle.Pattern = seconds >= 3600 ? .hourMinuteSecond : .minuteSecond
     return Duration.seconds(seconds).formatted(.time(pattern: pattern))
+}
+
+private struct BookmarksView: View {
+    let bookID: UUID
+    let library: LibraryStore
+    let playback: PlaybackController
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing: Book.Bookmark?
+    @State private var note = ""
+    @State private var errorMessage: String?
+
+    private var bookmarks: [Book.Bookmark] {
+        let saved = library.books.first { $0.id == bookID }?.bookmarks ?? []
+        return saved.sorted { $0.position < $1.position }
+    }
+
+    private var canBookmark: Bool {
+        if case .ready(let book) = playback.selection { return book.id == bookID }
+        return false
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Button("Bookmark Current Position", systemImage: "bookmark.badge.plus") {
+                    startEditing(Book.Bookmark(position: playback.position))
+                }
+                .disabled(!canBookmark)
+
+                if bookmarks.isEmpty {
+                    Text("No bookmarks yet.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(bookmarks) { bookmark in
+                    Button {
+                        playback.jump(to: bookmark.position, in: bookID)
+                        dismiss()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(audiobookTime(bookmark.position))
+                                .font(.headline.monospacedDigit())
+                            if let note = bookmark.note {
+                                Text(note)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .disabled(!canBookmark)
+                    .accessibilityHint("Jump to this bookmark")
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button("Remove Bookmark", role: .destructive) {
+                            update { try library.removeBookmark(bookmark.id, for: bookID) }
+                        }
+                        Button("Edit Note") { startEditing(bookmark) }
+                            .tint(.accentColor)
+                    }
+                }
+            }
+            .navigationTitle("Bookmarks")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .alert("Bookmark Note", isPresented: Binding(
+                get: { editing != nil }, set: { if !$0 { editing = nil } }
+            ), presenting: editing) { bookmark in
+                TextField("Optional note", text: $note)
+                Button("Save") {
+                    let updated = Book.Bookmark(id: bookmark.id, position: bookmark.position, note: note)
+                    update { try library.saveBookmark(updated, for: bookID) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { bookmark in
+                Text(audiobookTime(bookmark.position))
+            }
+            .alert("Couldn’t update bookmarks", isPresented: Binding(
+                get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button("OK") { errorMessage = nil }
+            } message: {
+                Text(errorMessage ?? "")
+            }
+        }
+    }
+
+    private func startEditing(_ bookmark: Book.Bookmark) {
+        note = bookmark.note ?? ""
+        editing = bookmark
+    }
+
+    private func update(_ change: () throws -> Void) {
+        do {
+            try change()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
 }

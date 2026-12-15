@@ -137,6 +137,14 @@ final class PlaybackController {
         load(book, startPlaying: startPlaying)
     }
 
+    func prepareForLibraryRestore() {
+        saveProgress()
+        resetPlayer()
+        cancelSleepTimer()
+        unsavedHistory.removeAll()
+        selection = .none
+    }
+
     func requirePausedForAddToBook(_ sourceID: UUID) throws {
         guard selection.book?.id == sourceID, !isPlaying, pendingSeek == nil, playbackSession == nil else {
             throw AddToBookPlaybackError()
@@ -175,6 +183,7 @@ final class PlaybackController {
         resetPlayer()
         playbackSession = startPlaying ? .whenReady : nil
         selection = .loading(book)
+        player.defaultRate = Float(book.playbackSpeed.multiplier)
         position = book.position
         pausedAt = book.pausedAt
         duration = book.duration
@@ -390,7 +399,7 @@ final class PlaybackController {
         case .endOfChapter(let end, _):
             let currentTime = player.currentTime().seconds
             guard currentTime.isFinite else { return 1 }
-            remaining = .seconds(end - currentTime)
+            remaining = .seconds((end - currentTime) / Double(player.defaultRate))
         case nil:
             return 1
         }
@@ -492,6 +501,19 @@ final class PlaybackController {
         case .failed(_, let message):
             selection = .failed(book, message)
         }
+    }
+
+    func setPlaybackSpeed(_ speed: Book.PlaybackSpeed, for id: UUID) throws {
+        try library.setPlaybackSpeed(speed, for: id)
+        guard selection.book?.id == id else { return }
+        refreshPosition()
+        let rate = Float(speed.multiplier)
+        player.defaultRate = rate
+        if isPlaying, player.rate != 0 {
+            player.rate = rate
+        }
+        updateSleepFade()
+        updateNowPlaying()
     }
 
     func setFinished(_ isFinished: Bool, for id: UUID) throws {
@@ -777,6 +799,7 @@ final class PlaybackController {
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
             MPNowPlayingInfoPropertyPlaybackRate: player.rate,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: player.defaultRate,
         ]
         if let duration { info[MPMediaItemPropertyPlaybackDuration] = duration }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info

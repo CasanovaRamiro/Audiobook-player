@@ -90,6 +90,35 @@ public final class LibraryStore {
         }
     }
 
+    public func exportBackup(to folder: URL) async throws {
+        if case .importing = importState { throw AddToBookError.importInProgress }
+        guard case .ready(let snapshot) = catalog else { throw LibraryError.unavailableCatalog }
+        let directory = directory
+        try await Task.detached(priority: .userInitiated) {
+            try LibraryBackup.export(snapshot, from: directory, to: folder)
+        }.value
+    }
+
+    public func restoreBackup(from folder: URL, beforeReplacing: () -> Void) async throws {
+        if case .importing = importState { throw AddToBookError.importInProgress }
+        let parent = directory.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        let stage = parent.appendingPathComponent(".audiobook-restore-" + UUID().uuidString, isDirectory: true)
+        let restored = try await Task.detached(priority: .userInitiated) {
+            try LibraryBackup.stageBackup(at: folder, in: stage)
+        }.value
+        defer {
+            Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: stage) }
+        }
+        try Task.checkCancellation()
+        if case .importing = importState { throw AddToBookError.importInProgress }
+        try LibraryBackup.prepareLiveDirectory(at: directory)
+        beforeReplacing()
+        try LibraryBackup.swap(stage, with: directory)
+        catalog = .ready(restored)
+        importState = .idle
+    }
+
     public func audioURL(for book: Book) throws -> URL {
         try audioURL(for: book.audioFilePath)
     }
@@ -297,17 +326,24 @@ public final class LibraryStore {
     }
 
     public func moveBook(for id: UUID, to folderID: UUID?) throws {
+        try moveBooks([id], to: folderID)
+    }
+
+    public func moveBooks(_ ids: [UUID], to folderID: UUID?) throws {
         guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
-        guard let index = library.books.firstIndex(where: { $0.id == id }) else {
-            throw LibraryError.missingBook
-        }
         if let folderID, !library.folders.contains(where: { $0.id == folderID }) {
             throw LibraryError.missingFolder
         }
-        guard library.books[index].folderID != folderID else { return }
-        library.books[index].folderID = folderID
-        library.order.removeAll { $0 == .book(id) }
-        library.order.append(.book(id))
+        let selected = Set(ids)
+        let selectedIndices = library.books.indices.filter { selected.contains(library.books[$0].id) }
+        guard selectedIndices.count == selected.count else { throw LibraryError.missingBook }
+        let changed = selectedIndices.filter { library.books[$0].folderID != folderID }
+        guard !changed.isEmpty else { return }
+        let moved = Set(changed.map { LibraryItemID.book(library.books[$0].id) })
+        for index in changed { library.books[index].folderID = folderID }
+        library.order.removeAll { moved.contains($0) }
+        var pending = moved
+        library.order.append(contentsOf: ids.map(LibraryItemID.book).filter { pending.remove($0) != nil })
         try writeCatalog(library)
     }
 
@@ -392,6 +428,18 @@ public final class LibraryStore {
             shifted.position = remap(entry.position)
             return shifted
         }
+        var bookmarks: [Book.Bookmark] = destination.bookmarks?.map { bookmark in
+            var shifted = bookmark
+            shifted.position = remap(bookmark.position)
+            return shifted
+        } ?? []
+        if case .standalone(let book) = source {
+            bookmarks += (book.bookmarks ?? []).map { bookmark in
+                Book.Bookmark(position: insertionStart + PlaybackTime.clamp(bookmark.position, duration: chapterDuration),
+                              note: bookmark.note)
+            }
+        }
+        updatedDestination.bookmarks = bookmarks.isEmpty ? Optional<[Book.Bookmark]>.none : bookmarks
         return AddToBookReview(source: source, destination: destination,
                                updatedDestination: updatedDestination, insertionIndex: insertionIndex)
     }
@@ -404,6 +452,10 @@ public final class LibraryStore {
         library.books.remove(at: sourceIndex)
         library.order.removeAll { $0 == .book(source.id) }
         library.favoriteBookIDs.removeAll { $0 == source.id }
+        library.queuedBookIDs.removeAll { $0 == source.id }
+        for index in library.collections.indices {
+            library.collections[index].bookIDs.removeAll { $0 == source.id }
+        }
         try writeCatalog(library)
         return review.updatedDestination
     }
@@ -456,14 +508,56 @@ public final class LibraryStore {
     }
 
     public func setFavorite(for id: UUID, isFavorite: Bool) throws {
+        try setFavorites([id], isFavorite: isFavorite)
+    }
+
+    public func setFavorites(_ ids: [UUID], isFavorite: Bool) throws {
         guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
-        guard library.books.contains(where: { $0.id == id }) else { throw LibraryError.missingBook }
-        guard library.favoriteBookIDs.contains(id) != isFavorite else { return }
+        let selected = Set(ids)
+        guard selected.isSubset(of: Set(library.books.map(\.id))) else { throw LibraryError.missingBook }
+        let previous = library.favoriteBookIDs
         if isFavorite {
-            library.favoriteBookIDs.append(id)
+            var existing = Set(previous)
+            library.favoriteBookIDs.append(contentsOf: ids.filter { existing.insert($0).inserted })
         } else {
-            library.favoriteBookIDs.removeAll { $0 == id }
+            library.favoriteBookIDs.removeAll { selected.contains($0) }
         }
+        guard previous != library.favoriteBookIDs else { return }
+        try writeCatalog(library)
+    }
+
+    public func updateQueue(_ bookIDs: [UUID]) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        guard Set(bookIDs).count == bookIDs.count,
+              Set(bookIDs).isSubset(of: Set(library.books.map(\.id))) else {
+            throw LibraryError.invalidOrder
+        }
+        guard bookIDs != library.queuedBookIDs else { return }
+        library.queuedBookIDs = bookIDs
+        try writeCatalog(library)
+    }
+
+    public func saveCollection(id: UUID, name: String, bookIDs: [UUID]) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw LibraryError.invalidTitle }
+        guard Set(bookIDs).count == bookIDs.count,
+              Set(bookIDs).isSubset(of: Set(library.books.map(\.id))) else {
+            throw LibraryError.invalidOrder
+        }
+        let collection = BookCollection(id: id, name: name, bookIDs: bookIDs)
+        if let index = library.collections.firstIndex(where: { $0.id == id }) {
+            library.collections[index] = collection
+        } else {
+            library.collections.append(collection)
+        }
+        try writeCatalog(library)
+    }
+
+    public func removeCollection(_ id: UUID) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        guard library.collections.contains(where: { $0.id == id }) else { return }
+        library.collections.removeAll { $0.id == id }
         try writeCatalog(library)
     }
 
@@ -475,6 +569,33 @@ public final class LibraryStore {
         }
         guard bookIDs != previous else { return }
         library.favoriteBookIDs = bookIDs
+        try writeCatalog(library)
+    }
+
+    public func saveBookmark(_ bookmark: Book.Bookmark, for id: UUID) throws {
+        guard case .ready(var library) = catalog,
+              let index = library.books.firstIndex(where: { $0.id == id }) else {
+            throw LibraryError.missingBook
+        }
+        guard bookmark.position.isFinite, bookmark.position >= 0 else { throw LibraryError.invalidBookmark }
+        var bookmarks = library.books[index].bookmarks ?? []
+        if let existing = bookmarks.firstIndex(where: { $0.id == bookmark.id }) {
+            bookmarks[existing] = bookmark
+        } else {
+            bookmarks.append(bookmark)
+        }
+        library.books[index].bookmarks = bookmarks
+        try writeCatalog(library)
+    }
+
+    public func removeBookmark(_ bookmarkID: UUID, for id: UUID) throws {
+        guard case .ready(var library) = catalog,
+              let index = library.books.firstIndex(where: { $0.id == id }) else {
+            throw LibraryError.missingBook
+        }
+        guard let bookmarks = library.books[index].bookmarks,
+              bookmarks.contains(where: { $0.id == bookmarkID }) else { return }
+        library.books[index].bookmarks = bookmarks.filter { $0.id != bookmarkID }
         try writeCatalog(library)
     }
 
@@ -530,6 +651,14 @@ public final class LibraryStore {
         }
         library.books[index].chapterMarkers = markers.sorted { $0.start < $1.start }
         library.books[index].chapterDrafts = drafts.isEmpty ? nil : drafts
+        try writeCatalog(library)
+    }
+
+    public func setPlaybackSpeed(_ speed: Book.PlaybackSpeed, for id: UUID) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        guard let index = library.books.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingBook }
+        guard library.books[index].playbackSpeed != speed else { return }
+        library.books[index].savedPlaybackSpeed = speed == .normal ? nil : speed
         try writeCatalog(library)
     }
 
@@ -652,6 +781,7 @@ public final class LibraryStore {
         case invalidTitle
         case invalidChapterSelection
         case invalidChapterDuration
+        case invalidBookmark
         case invalidChapterMarkers
         case noConfirmedChapters
         case missingBook
@@ -669,6 +799,7 @@ public final class LibraryStore {
             case .invalidTitle: "Enter a title for this audiobook."
             case .invalidChapterSelection: "Choose at least two MP3 files to import as chapters."
             case .invalidChapterDuration: "Each MP3 chapter must have a known playback duration."
+            case .invalidBookmark: "The current listening position can’t be bookmarked."
             case .invalidChapterMarkers: "Enter a name and a start time within the audiobook."
             case .noConfirmedChapters: "Confirm at least one chapter with a start time that can be applied."
             case .missingBook: "This audiobook is unavailable in the library."

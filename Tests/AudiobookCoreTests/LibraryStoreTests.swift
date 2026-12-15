@@ -4,6 +4,150 @@ import Testing
 
 @MainActor
 struct LibraryStoreTests {
+    @Test func backupRoundTripRestoresAudioAndProgressOnlyAfterValidation() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let media = Data("backup sample".utf8)
+        try media.write(to: sandbox.source)
+        let original = LibraryStore(directory: sandbox.library)
+        await original.importBook(from: sandbox.source) { _ in 60 }
+        let book = try #require(original.books.first)
+        try original.saveProgress(for: book.id, position: 25, duration: 60)
+
+        let backup = sandbox.directory.appendingPathComponent("Backup")
+        try await original.exportBackup(to: backup)
+        let targetURL = sandbox.directory.appendingPathComponent("Target")
+        let target = LibraryStore(directory: targetURL)
+        await target.importBook(from: sandbox.source) { _ in 120 }
+        let other = try #require(target.books.first)
+        var prepared = false
+        let backedUpAudio = backup.appendingPathComponent(book.audioFilePath)
+        try FileManager.default.removeItem(at: backedUpAudio)
+
+        await #expect(throws: (any Error).self) {
+            try await target.restoreBackup(from: backup) { prepared = true }
+        }
+        #expect(!prepared)
+        #expect(target.books.first?.id == other.id)
+        #expect(LibraryStore(directory: targetURL).books.first?.id == other.id)
+
+        try media.write(to: backedUpAudio)
+        try await target.restoreBackup(from: backup) { prepared = true }
+        #expect(prepared)
+        let reopened = LibraryStore(directory: targetURL)
+        let restored = try #require(reopened.books.first)
+        #expect(restored.id == book.id)
+        #expect(restored.position == 25)
+        #expect(try Data(contentsOf: reopened.audioURL(for: restored)) == media)
+    }
+
+    @Test func batchMovesAndFavoritesAreOrderedAndRejectStaleSelections() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let first = try #require(store.books.first)
+        let last = try #require(store.books.last)
+        try store.createFolder(named: "Selected books")
+        let folder = try #require(store.folders.first)
+
+        #expect(throws: (any Error).self) {
+            try store.moveBooks([first.id, UUID()], to: folder.id)
+        }
+        #expect(store.books.first?.folderID == nil)
+
+        let selection = [last.id, first.id, last.id]
+        #expect(throws: (any Error).self) {
+            try store.setFavorites([last.id, UUID()], isFavorite: true)
+        }
+        #expect(!store.isFavorite(last.id))
+
+        try store.moveBooks(selection, to: folder.id)
+        try store.setFavorites(selection, isFavorite: true)
+        let reopened = LibraryStore(directory: sandbox.library)
+        guard case .ready(let catalog) = reopened.catalog else {
+            Issue.record("Expected a ready catalog")
+            return
+        }
+        #expect(catalog.items(in: folder.id) == [.book(last.id), .book(first.id)])
+        #expect(catalog.favoriteBookIDs == [last.id, first.id])
+
+        try reopened.moveBooks(selection, to: nil)
+        try reopened.setFavorites(selection, isFavorite: false)
+        #expect(reopened.books.allSatisfy { $0.folderID == nil })
+        #expect(!reopened.isFavorite(first.id) && !reopened.isFavorite(last.id))
+    }
+
+    @Test func upNextKeepsItsOrderAcrossReopening() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let ids = Array(store.books.map(\.id).reversed())
+        try store.updateQueue(ids)
+        #expect(throws: (any Error).self) { try store.updateQueue(ids + ids) }
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        guard case .ready(let catalog) = reopened.catalog else {
+            Issue.record("Expected to reopen the library")
+            return
+        }
+        #expect(catalog.queuedBooks.map(\.id) == ids)
+    }
+
+    @Test func removingACollectionDoesNotRemoveItsBooks() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let id = UUID()
+        let book = try #require(store.books.first)
+        try store.saveCollection(id: id, name: " Weekend ", bookIDs: [book.id])
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        guard case .ready(let catalog) = reopened.catalog else {
+            Issue.record("Expected to reopen the library")
+            return
+        }
+        #expect(catalog.collections.first?.name == "Weekend")
+        #expect(catalog.collections.first?.bookIDs == [book.id])
+        try reopened.removeCollection(id)
+        #expect(reopened.books.contains { $0.id == book.id })
+    }
+
+    @Test func playbackSpeedDefaultsToNormalAndPersistsPerBook() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let first = try #require(store.books.first)
+        #expect(first.playbackSpeed == .normal)
+        try store.setPlaybackSpeed(.oneAndHalf, for: first.id)
+        let reopened = LibraryStore(directory: sandbox.library)
+        #expect(reopened.books.map(\.playbackSpeed) == [.oneAndHalf, .normal])
+        try reopened.setPlaybackSpeed(.normal, for: first.id)
+        #expect(LibraryStore(directory: sandbox.library).books.map(\.playbackSpeed) == [.normal, .normal])
+    }
+
+    @Test func bookmarksAndNotesReopenWithoutChangingProgress() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let book = try #require(store.books.first)
+        let bookmark = Book.Bookmark(position: 50)
+        try store.saveBookmark(bookmark, for: book.id)
+        let edited = Book.Bookmark(id: bookmark.id, position: 50, note: " Revisit this ")
+        try store.saveBookmark(edited, for: book.id)
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        #expect(reopened.books.first?.bookmarks == [edited])
+        #expect(reopened.books.first?.bookmarks?.first?.note == "Revisit this")
+        try reopened.removeBookmark(bookmark.id, for: book.id)
+        #expect(reopened.books.first?.bookmarks == [])
+        #expect(reopened.books.first?.position == book.position)
+    }
+
     @Test func interruptedFirstImportIsRemovedWhenCatalogIsAbsent() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }

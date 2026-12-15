@@ -6,6 +6,12 @@ public struct Folder: Codable, Identifiable, Equatable, Sendable {
     public let parentID: UUID?
 }
 
+public struct BookCollection: Codable, Identifiable, Sendable {
+    public let id: UUID
+    public internal(set) var name: String
+    public internal(set) var bookIDs: [UUID]
+}
+
 public enum LibraryItemID: Codable, Hashable, Sendable {
     case book(UUID)
     case folder(UUID)
@@ -22,7 +28,7 @@ public struct LibraryCatalog: Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, books, folders, order, favoriteBookIDs
+        case version, books, folders, order, favoriteBookIDs, queuedBookIDs, collections
     }
 
     private let version = Version.withFavorites
@@ -30,6 +36,14 @@ public struct LibraryCatalog: Codable, Sendable {
     public internal(set) var folders: [Folder]
     public internal(set) var order: [LibraryItemID]
     public internal(set) var favoriteBookIDs: [UUID]
+
+    public internal(set) var queuedBookIDs: [UUID]
+    public internal(set) var collections: [BookCollection]
+
+    public var queuedBooks: [Book] {
+        let booksByID = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return queuedBookIDs.compactMap { booksByID[$0] }
+    }
 
     public var favoriteBooks: [Book] {
         guard !favoriteBookIDs.isEmpty else { return [] }
@@ -49,6 +63,8 @@ public struct LibraryCatalog: Codable, Sendable {
         folders = []
         order = books.map { .book($0.id) }
         favoriteBookIDs = []
+        queuedBookIDs = []
+        collections = []
     }
 
     public init(from decoder: Decoder) throws {
@@ -94,6 +110,29 @@ public struct LibraryCatalog: Codable, Sendable {
             }
         } else {
             favoriteBookIDs = []
+        }
+
+        queuedBookIDs = try container.decodeIfPresent([UUID].self, forKey: .queuedBookIDs) ?? []
+        guard Set(queuedBookIDs).count == queuedBookIDs.count,
+              Set(queuedBookIDs).isSubset(of: Set(books.map(\.id))) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .queuedBookIDs, in: container,
+                debugDescription: "Up Next must reference existing audiobooks without duplicates."
+            )
+        }
+
+        collections = try container.decodeIfPresent([BookCollection].self, forKey: .collections) ?? []
+        let bookIDs = Set(books.map(\.id))
+        guard Set(collections.map(\.id)).count == collections.count,
+              collections.allSatisfy({ collection in
+                  !collection.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                      && Set(collection.bookIDs).count == collection.bookIDs.count
+                      && Set(collection.bookIDs).isSubset(of: bookIDs)
+              }) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .collections, in: container,
+                debugDescription: "A collection has an invalid ID, name, or audiobook reference."
+            )
         }
 
         var foldersByID: [UUID: Folder] = [:]

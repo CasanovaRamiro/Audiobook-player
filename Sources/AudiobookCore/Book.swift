@@ -29,6 +29,19 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
+    public struct Bookmark: Codable, Identifiable, Equatable, Sendable {
+        public let id: UUID
+        public internal(set) var position: TimeInterval
+        public let note: String?
+
+        public init(id: UUID = UUID(), position: TimeInterval, note: String? = nil) {
+            self.id = id
+            self.position = position
+            let text = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.note = text?.isEmpty == false ? text : nil
+        }
+    }
+
     public struct ListeningHistoryEntry: Codable, Identifiable, Equatable, Sendable {
         public enum Kind: String, Codable, Sendable {
             case sessionStarted
@@ -50,6 +63,20 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
+    public enum PlaybackSpeed: Int, CaseIterable, Codable, Sendable {
+        case threeQuarter = 75
+        case normal = 100
+        case oneAndQuarter = 125
+        case oneAndHalf = 150
+        case oneAndThreeQuarter = 175
+        case double = 200
+
+        public var multiplier: Double { Double(rawValue) / 100 }
+    }
+
+    var savedPlaybackSpeed: PlaybackSpeed?
+    public var playbackSpeed: PlaybackSpeed { savedPlaybackSpeed ?? .normal }
+
     public let id: UUID
     public internal(set) var title: String
     public internal(set) var author: String?
@@ -67,6 +94,7 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
     public internal(set) var chapterMarkers: [ChapterMarker]?
     public internal(set) var chapterDrafts: [ChapterSuggestion]?
     public internal(set) var listeningHistory: [ListeningHistoryEntry]?
+    public internal(set) var bookmarks: [Bookmark]?
     // Older catalogs infer completion from their saved position until it is changed or progress is saved.
     var isFinished: Bool? = false
 

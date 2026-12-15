@@ -3,6 +3,7 @@ import CoreTransferable
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct LibraryView: View {
     let library: LibraryStore
@@ -12,12 +13,23 @@ struct LibraryView: View {
 
     @State private var creatingFolder = false
     @State private var choosingFile = false
+    @State private var showingStorageManager = false
+    @State private var showingListeningDashboard = false
     @State private var importMode: ImportMode = .single
     @State private var chapterSelection: ChapterSelection?
     @State private var mp3Selection: MP3Selection?
     @State private var showingPlayer = false
+    @State private var showingQueue = false
+    @State private var showingCollections = false
     @State private var renamingFolder: Folder?
     @State private var listeningStatus: Book.ListeningStatus?
+
+    @State private var pendingRestore: URL?
+    @State private var confirmingRestore = false
+    @State private var backupBusy = false
+    @State private var backupNotice: String?
+    @State private var exportingBackup = false
+    @State private var backupFolder: URL?
 
     var body: some View {
         NavigationStack {
@@ -41,7 +53,33 @@ struct LibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
+                        if case .ready = library.catalog {
+                            Button("Up Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                                showingQueue = true
+                            }
+                            Button("Series & Collections", systemImage: "books.vertical") {
+                                showingCollections = true
+                            }
+                        }
                         Toggle("Smart Rewind", isOn: $smartRewindEnabled)
+                        Section("Library Backup") {
+                            if case .ready = library.catalog {
+                                Button("Export Backup…") { exportBackup() }
+                                    .disabled(isImporting || backupBusy)
+                            }
+                            Button("Restore Backup…") { chooseFiles(for: .backup) }
+                                .disabled(isImporting || backupBusy)
+                        }
+                        Button {
+                            showingStorageManager = true
+                        } label: {
+                            Label("Storage Manager", systemImage: "internaldrive")
+                        }
+                        Button {
+                            showingListeningDashboard = true
+                        } label: {
+                            Label("Listening Dashboard", systemImage: "chart.bar.xaxis")
+                        }
                         Section("Appearance") {
                             Picker("Appearance", selection: $appearance) {
                                 ForEach(AppAppearance.allCases, id: \.self) { option in
@@ -57,6 +95,7 @@ struct LibraryView: View {
                 if case .ready = library.catalog {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         ListeningStatusFilter(selection: $listeningStatus)
+                        SelectLibraryBooksButton(library: library, folderID: nil, status: listeningStatus)
                         Button {
                             creatingFolder = true
                         } label: {
@@ -74,19 +113,62 @@ struct LibraryView: View {
             }
             .fileImporter(
                 isPresented: $choosingFile,
-                allowedContentTypes: importMode == .chapters ? [.mp3] : AudioImport.supportedContentTypes,
+                allowedContentTypes: importMode == .backup ? [.folder] :
+                    (importMode == .chapters ? [.mp3] : AudioImport.supportedContentTypes),
                 allowsMultipleSelection: importMode == .chapters
             ) { result in
                 switch result {
                 case .success(let files):
                     prepareImport(files)
                 case .failure(let error):
-                    library.reportImportFailure(error)
+                    if importMode == .backup {
+                        backupNotice = error.localizedDescription
+                    } else {
+                        library.reportImportFailure(error)
+                    }
                 }
             }
             .sheet(isPresented: $creatingFolder) {
                 NewFolderView(library: library, parentID: nil)
             }
+        }
+        .disabled(backupBusy)
+        .overlay {
+            if backupBusy {
+                ProgressView("Preparing library backup…")
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .confirmationDialog("Replace this library?", isPresented: $confirmingRestore, titleVisibility: .visible) {
+            Button("Replace Library", role: .destructive) {
+                guard let source = pendingRestore else { return }
+                pendingRestore = nil
+                restoreBackup(from: source)
+            }
+            Button("Cancel", role: .cancel) { pendingRestore = nil }
+        } message: {
+            Text("This replaces the app’s current books, audio, and progress with the selected backup. Export your current library first if you want to keep it.")
+        }
+        .alert("Library Backup", isPresented: Binding(
+            get: { backupNotice != nil },
+            set: { if !$0 { backupNotice = nil } }
+        )) {
+            Button("OK") { backupNotice = nil }
+        } message: {
+            Text(backupNotice ?? "")
+        }
+        .sheet(isPresented: $exportingBackup, onDismiss: cleanBackupExport) {
+            if let backupFolder {
+                BackupExportPicker(folder: backupFolder) { exportingBackup = false }
+                    .ignoresSafeArea()
+            }
+        }
+        .sheet(isPresented: $showingQueue) {
+            UpNextView(library: library, playback: playback)
+        }
+        .sheet(isPresented: $showingCollections) {
+            CollectionsView(library: library, playback: playback)
         }
         .sheet(item: $mp3Selection) { selection in
             AddToBookView(source: .files(selection.file), library: library, playback: playback)
@@ -101,9 +183,52 @@ struct LibraryView: View {
         .sheet(item: $renamingFolder) { folder in
             FolderRenameView(folder: folder, library: library)
         }
+        .sheet(isPresented: $showingStorageManager) {
+            StorageManagerView(library: library)
+        }
+        .sheet(isPresented: $showingListeningDashboard) {
+            ListeningDashboardView(library: library)
+        }
         .sheet(isPresented: $showingPlayer) {
             PlayerView(library: library, playback: playback)
         }
+    }
+
+    private func exportBackup() {
+        backupBusy = true
+        playback.saveProgress()
+        let stamp = UUID().uuidString.prefix(8)
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Audiobook Backup " + stamp, isDirectory: true)
+        Task {
+            defer { backupBusy = false }
+            do {
+                try await library.exportBackup(to: folder)
+                backupFolder = folder
+                exportingBackup = true
+            } catch {
+                backupNotice = error.localizedDescription
+            }
+        }
+    }
+
+    private func restoreBackup(from source: URL) {
+        backupBusy = true
+        Task {
+            defer { backupBusy = false }
+            do {
+                try await library.restoreBackup(from: source, beforeReplacing: playback.prepareForLibraryRestore)
+                backupNotice = "Library restored."
+            } catch {
+                backupNotice = error.localizedDescription
+            }
+        }
+    }
+
+    private func cleanBackupExport() {
+        guard let folder = backupFolder else { return }
+        backupFolder = nil
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
     }
 
     private func chooseFiles(for mode: ImportMode) {
@@ -113,6 +238,10 @@ struct LibraryView: View {
 
     private func prepareImport(_ files: [URL]) {
         switch importMode {
+        case .backup:
+            guard let folder = files.first else { return }
+            pendingRestore = folder
+            confirmingRestore = true
         case .single:
             guard let file = files.first else { return }
             if file.pathExtension.lowercased() == "mp3" {
@@ -190,7 +319,8 @@ private extension Book.ListeningStatus {
 }
 
 private enum ImportMode {
-    case single
+    case backup
+        case single
     case chapters
 }
 
@@ -292,6 +422,7 @@ private struct FolderView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ListeningStatusFilter(selection: $listeningStatus)
+                SelectLibraryBooksButton(library: library, folderID: folderID, status: listeningStatus)
                 Button {
                     creatingFolder = true
                 } label: {
@@ -349,6 +480,47 @@ private struct ContinueListeningBookLabel: View {
             guard !Task.isCancelled else { return }
             embeddedMarkers = markers
         }
+    }
+}
+
+private struct LibraryBookLabel: View {
+    let book: Book
+    let library: LibraryStore
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            BookCoverView(book: book, library: library, size: 52)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(book.title)
+                    .font(.headline)
+                if let author = book.author, !author.isEmpty {
+                    Text(author)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if let narrator = book.narrator, !narrator.isEmpty {
+                    Text("Narrated by \(narrator)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(listeningDetail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if book.listeningStatus == .inProgress,
+                   let duration = PlaybackTime.knownDuration(book.duration) {
+                    let fraction = PlaybackTime.clamp(book.position, duration: duration) / duration
+                    ProgressView(value: fraction)
+                        .accessibilityLabel("Listening progress")
+                }
+            }
+        }
+    }
+
+    private var listeningDetail: String {
+        let status = book.listeningStatus.title
+        guard book.listeningStatus != .finished, book.position > 0 else { return status }
+        return "\(status) · Saved at \(audiobookTime(book.position))"
     }
 }
 
@@ -720,20 +892,10 @@ private struct LibraryRows: View {
     }
 
     private func bookButton(_ book: Book) -> some View {
-        let status = book.listeningStatus.title
-        let detail = book.position > 0 ? "\(status) · Saved at \(audiobookTime(book.position))" : status
-        return Button {
+        Button {
             show(book)
         } label: {
-            HStack(spacing: 12) {
-                BookCoverView(book: book, library: library, size: 44)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(book.title)
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
+            LibraryBookLabel(book: book, library: library)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -908,9 +1070,119 @@ private struct LibraryDropDelegate: DropDelegate {
     }
 }
 
-struct MoveBookView: View {
-    let bookID: UUID
+private struct SelectLibraryBooksButton: View {
     let library: LibraryStore
+    let folderID: UUID?
+    let status: Book.ListeningStatus?
+    @State private var selecting = false
+
+    var body: some View {
+        if case .ready(let catalog) = library.catalog {
+            let orderedIDs = catalog.items(in: folderID, matching: status).compactMap { item -> UUID? in
+                guard case .book(let id) = item else { return nil }
+                return id
+            }
+            Button {
+                selecting = true
+            } label: {
+                Label("Select audiobooks", systemImage: "checkmark.circle")
+            }
+            .disabled(orderedIDs.isEmpty)
+            .sheet(isPresented: $selecting) {
+                SelectLibraryBooksView(library: library, bookIDs: orderedIDs)
+            }
+        }
+    }
+}
+
+private struct SelectLibraryBooksView: View {
+    let library: LibraryStore
+    let bookIDs: [UUID]
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection: Set<UUID> = []
+    @State private var showingMove = false
+    @State private var issue: String?
+
+    var body: some View {
+        let booksByID = Dictionary(uniqueKeysWithValues: library.books.map { ($0.id, $0) })
+        let books = bookIDs.compactMap { booksByID[$0] }
+        let selected = books.filter { selection.contains($0.id) }.map(\.id)
+
+        NavigationStack {
+            List {
+                if let issue {
+                    Text(issue).foregroundStyle(.red)
+                }
+                ForEach(books) { book in
+                    Button {
+                        if selection.remove(book.id) == nil { selection.insert(book.id) }
+                    } label: {
+                        HStack {
+                            LibraryBookLabel(book: book, library: library)
+                            Spacer()
+                            Image(systemName: selection.contains(book.id) ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(.tint)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection.contains(book.id) ? [.isSelected] : [])
+                }
+            }
+            .navigationTitle("Select Audiobooks")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Menu {
+                        Button("Move…", systemImage: "folder") { showingMove = true }
+                        Button("Add to Favorites", systemImage: "star") {
+                            setFavorites(selected, to: true)
+                        }
+                        .disabled(selected.allSatisfy { library.isFavorite($0) })
+                        Button("Remove from Favorites", systemImage: "star.slash") {
+                            setFavorites(selected, to: false)
+                        }
+                        .disabled(selected.allSatisfy { !library.isFavorite($0) })
+                    } label: {
+                        Text("Actions (\(selected.count))")
+                    }
+                    .disabled(selected.isEmpty)
+                }
+            }
+            .sheet(isPresented: $showingMove) {
+                MoveBookView(bookIDs: selected, library: library) { selection.removeAll() }
+            }
+        }
+    }
+
+    private func setFavorites(_ selected: [UUID], to isFavorite: Bool) {
+        do {
+            try library.setFavorites(selected, isFavorite: isFavorite)
+            dismiss()
+        } catch {
+            issue = error.localizedDescription
+        }
+    }
+}
+
+struct MoveBookView: View {
+    let bookIDs: [UUID]
+    let library: LibraryStore
+    let onMove: (() -> Void)?
+
+    init(bookID: UUID, library: LibraryStore) {
+        self.init(bookIDs: [bookID], library: library)
+    }
+
+    init(bookIDs: [UUID], library: LibraryStore, onMove: (() -> Void)? = nil) {
+        self.bookIDs = bookIDs
+        self.library = library
+        self.onMove = onMove
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var issue: String?
@@ -939,6 +1211,8 @@ struct MoveBookView: View {
                 } header: {
                     Text(folderPath(to: folder))
                 }
+            } else if onMove != nil {
+                Section { destination(folderID: nil) }
             }
             if !folders.isEmpty {
                 Section("Folders") {
@@ -950,7 +1224,7 @@ struct MoveBookView: View {
                 }
             }
         }
-        .navigationTitle(folder?.name ?? "Move Audiobook")
+        .navigationTitle(folder?.name ?? (bookIDs.count == 1 ? "Move Audiobook" : "Move Audiobooks"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -970,18 +1244,20 @@ struct MoveBookView: View {
         return names.reversed().joined(separator: " / ")
     }
 
-    private func destination(folderID: UUID) -> some View {
-        let isCurrent = library.books.first { $0.id == bookID }?.folderID == folderID
+    private func destination(folderID: UUID?) -> some View {
+        let books = library.books.filter { bookIDs.contains($0.id) }
+        let isCurrent = books.count == bookIDs.count && books.allSatisfy { $0.folderID == folderID }
         return Button {
             do {
-                try library.moveBook(for: bookID, to: folderID)
+                try library.moveBooks(bookIDs, to: folderID)
+                onMove?()
                 dismiss()
             } catch {
                 issue = error.localizedDescription
             }
         } label: {
             HStack {
-                Label("Move Here", systemImage: "folder")
+                Label(folderID == nil ? "Move to Library" : "Move Here", systemImage: "folder")
                 if isCurrent {
                     Spacer()
                     Text("Current")
@@ -1081,6 +1357,279 @@ private struct NewFolderView: View {
             dismiss()
         } catch {
             issue = error.localizedDescription
+        }
+    }
+}
+
+
+private struct BackupExportPicker: UIViewControllerRepresentable {
+    let folder: URL
+    let onDismiss: () -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forExporting: [folder], asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(onDismiss: onDismiss) }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onDismiss: () -> Void
+
+        init(onDismiss: @escaping () -> Void) { self.onDismiss = onDismiss }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onDismiss()
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onDismiss()
+        }
+    }
+}
+
+private struct UpNextView: View {
+    let library: LibraryStore
+    let playback: PlaybackController
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingPlayer = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            if case .ready(let catalog) = library.catalog {
+                List {
+                    Section("Queue") {
+                        if catalog.queuedBooks.isEmpty {
+                            Text("Add books below. Up Next never starts playback automatically.")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(catalog.queuedBooks) { book in
+                            Button {
+                                playback.open(book, startPlaying: true)
+                                showingPlayer = true
+                            } label: {
+                                Label(book.title, systemImage: "play.circle")
+                            }
+                        }
+                        .onDelete { offsets in
+                            var ids = catalog.queuedBookIDs
+                            ids.remove(atOffsets: offsets)
+                            updateQueue(ids)
+                        }
+                        .onMove { offsets, destination in
+                            var ids = catalog.queuedBookIDs
+                            ids.move(fromOffsets: offsets, toOffset: destination)
+                            updateQueue(ids)
+                        }
+                    }
+                    Section("Add to Up Next") {
+                        let queued = Set(catalog.queuedBookIDs)
+                        ForEach(catalog.books.filter { !queued.contains($0.id) }) { book in
+                            Button {
+                                updateQueue(catalog.queuedBookIDs + [book.id])
+                            } label: {
+                                Label(book.title, systemImage: "plus")
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("Up Next")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        EditButton()
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showingPlayer) {
+            PlayerView(library: library, playback: playback)
+        }
+        .alert("Couldn’t update Up Next", isPresented: Binding(
+            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK") { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func updateQueue(_ ids: [UUID]) {
+        do {
+            try library.updateQueue(ids)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct CollectionsView: View {
+    let library: LibraryStore
+    let playback: PlaybackController
+    @Environment(\.dismiss) private var dismiss
+    @State private var edit: CollectionDraft?
+    @State private var showingPlayer = false
+
+    private struct CollectionDraft: Identifiable {
+        let id: UUID
+        var name: String
+        var members: Set<UUID>
+    }
+
+    var body: some View {
+        NavigationStack {
+            if case .ready(let catalog) = library.catalog {
+                List {
+                    Section("Collections") {
+                        Button("New Collection", systemImage: "plus") {
+                            edit = CollectionDraft(id: UUID(), name: "", members: [])
+                        }
+                        ForEach(catalog.collections) { collection in
+                            NavigationLink(collection.name) {
+                                bookList(catalog.books.filter { collection.bookIDs.contains($0.id) })
+                                    .navigationTitle(collection.name)
+                                    .toolbar {
+                                        Button("Edit") {
+                                            edit = CollectionDraft(
+                                                id: collection.id, name: collection.name,
+                                                members: Set(collection.bookIDs)
+                                            )
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                    Section("Series") {
+                        let series = groupedSeries(catalog.books)
+                        if series.isEmpty {
+                            Text("Set a book’s Series in its metadata to see it here.")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(series.keys.sorted(), id: \.self) { title in
+                            NavigationLink(title) {
+                                bookList(series[title] ?? [])
+                                    .navigationTitle(title)
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("Series & Collections")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+            }
+        }
+        .sheet(item: $edit) { draft in
+            CollectionEditor(
+                library: library, id: draft.id, name: draft.name,
+                members: draft.members, existing: !draft.name.isEmpty
+            )
+        }
+        .sheet(isPresented: $showingPlayer) {
+            PlayerView(library: library, playback: playback)
+        }
+    }
+
+    private func groupedSeries(_ books: [Book]) -> [String: [Book]] {
+        var groups: [String: [Book]] = [:]
+        for book in books {
+            guard let series = book.series?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !series.isEmpty else { continue }
+            groups[series, default: []].append(book)
+        }
+        return groups
+    }
+
+    private func bookList(_ books: [Book]) -> some View {
+        List(books) { book in
+            Button(book.title) {
+                playback.open(book)
+                showingPlayer = true
+            }
+        }
+        .overlay {
+            if books.isEmpty {
+                ContentUnavailableView("No books in this collection", systemImage: "books.vertical")
+            }
+        }
+    }
+}
+
+private struct CollectionEditor: View {
+    let library: LibraryStore
+    let id: UUID
+    @State var name: String
+    @State var members: Set<UUID>
+    let existing: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmingRemoval = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Collection name", text: $name)
+                Section("Books") {
+                    ForEach(library.books) { book in
+                        Toggle(book.title, isOn: Binding(
+                            get: { members.contains(book.id) },
+                            set: { selected in
+                                if selected { members.insert(book.id) }
+                                else { members.remove(book.id) }
+                            }
+                        ))
+                    }
+                }
+                if existing {
+                    Button("Remove Collection", role: .destructive) { confirmingRemoval = true }
+                }
+            }
+            .navigationTitle(existing ? "Edit Collection" : "New Collection")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        update {
+                            let ids = library.books.map(\.id).filter { members.contains($0) }
+                            try library.saveCollection(id: id, name: name, bookIDs: ids)
+                        }
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .confirmationDialog("Remove this collection?", isPresented: $confirmingRemoval) {
+                Button("Remove Collection", role: .destructive) {
+                    update { try library.removeCollection(id) }
+                }
+            } message: {
+                Text("Your books and listening progress will stay in the library.")
+            }
+            .alert("Couldn’t update the collection", isPresented: Binding(
+                get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button("OK") { errorMessage = nil }
+            } message: {
+                Text(errorMessage ?? "")
+            }
+        }
+    }
+
+    private func update(_ change: () throws -> Void) {
+        do {
+            try change()
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }
