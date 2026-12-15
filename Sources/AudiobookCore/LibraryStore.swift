@@ -440,6 +440,7 @@ public final class LibraryStore {
         library.books.remove(at: sourceIndex)
         library.order.removeAll { $0 == .book(source.id) }
         library.favoriteBookIDs.removeAll { $0 == source.id }
+        library.queuedBookIDs.removeAll { $0 == source.id }
         try writeCatalog(library)
         return review.updatedDestination
     }
@@ -507,6 +508,17 @@ public final class LibraryStore {
             library.favoriteBookIDs.removeAll { selected.contains($0) }
         }
         guard previous != library.favoriteBookIDs else { return }
+        try writeCatalog(library)
+    }
+
+    public func updateQueue(_ bookIDs: [UUID]) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        guard Set(bookIDs).count == bookIDs.count,
+              Set(bookIDs).isSubset(of: Set(library.books.map(\.id))) else {
+            throw LibraryError.invalidOrder
+        }
+        guard bookIDs != library.queuedBookIDs else { return }
+        library.queuedBookIDs = bookIDs
         try writeCatalog(library)
     }
 

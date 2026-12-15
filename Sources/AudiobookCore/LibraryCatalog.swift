@@ -22,7 +22,7 @@ public struct LibraryCatalog: Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, books, folders, order, favoriteBookIDs
+        case version, books, folders, order, favoriteBookIDs, queuedBookIDs
     }
 
     private let version = Version.withFavorites
@@ -30,6 +30,13 @@ public struct LibraryCatalog: Codable, Sendable {
     public internal(set) var folders: [Folder]
     public internal(set) var order: [LibraryItemID]
     public internal(set) var favoriteBookIDs: [UUID]
+
+    public internal(set) var queuedBookIDs: [UUID]
+
+    public var queuedBooks: [Book] {
+        let booksByID = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return queuedBookIDs.compactMap { booksByID[$0] }
+    }
 
     public var favoriteBooks: [Book] {
         guard !favoriteBookIDs.isEmpty else { return [] }
@@ -49,6 +56,7 @@ public struct LibraryCatalog: Codable, Sendable {
         folders = []
         order = books.map { .book($0.id) }
         favoriteBookIDs = []
+        queuedBookIDs = []
     }
 
     public init(from decoder: Decoder) throws {
@@ -94,6 +102,15 @@ public struct LibraryCatalog: Codable, Sendable {
             }
         } else {
             favoriteBookIDs = []
+        }
+
+        queuedBookIDs = try container.decodeIfPresent([UUID].self, forKey: .queuedBookIDs) ?? []
+        guard Set(queuedBookIDs).count == queuedBookIDs.count,
+              Set(queuedBookIDs).isSubset(of: Set(books.map(\.id))) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .queuedBookIDs, in: container,
+                debugDescription: "Up Next must reference existing audiobooks without duplicates."
+            )
         }
 
         var foldersByID: [UUID: Folder] = [:]

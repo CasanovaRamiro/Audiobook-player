@@ -17,6 +17,7 @@ struct LibraryView: View {
     @State private var chapterSelection: ChapterSelection?
     @State private var mp3Selection: MP3Selection?
     @State private var showingPlayer = false
+    @State private var showingQueue = false
     @State private var renamingFolder: Folder?
     @State private var listeningStatus: Book.ListeningStatus?
 
@@ -49,6 +50,11 @@ struct LibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
+                        if case .ready = library.catalog {
+                            Button("Up Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                                showingQueue = true
+                            }
+                        }
                         Toggle("Smart Rewind", isOn: $smartRewindEnabled)
                         Section("Library Backup") {
                             if case .ready = library.catalog {
@@ -141,6 +147,9 @@ struct LibraryView: View {
                 BackupExportPicker(folder: backupFolder) { exportingBackup = false }
                     .ignoresSafeArea()
             }
+        }
+        .sheet(isPresented: $showingQueue) {
+            UpNextView(library: library, playback: playback)
         }
         .sheet(item: $mp3Selection) { selection in
             AddToBookView(source: .files(selection.file), library: library, playback: playback)
@@ -1353,6 +1362,84 @@ private struct BackupExportPicker: UIViewControllerRepresentable {
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
             onDismiss()
+        }
+    }
+}
+
+private struct UpNextView: View {
+    let library: LibraryStore
+    let playback: PlaybackController
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingPlayer = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            if case .ready(let catalog) = library.catalog {
+                List {
+                    Section("Queue") {
+                        if catalog.queuedBooks.isEmpty {
+                            Text("Add books below. Up Next never starts playback automatically.")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(catalog.queuedBooks) { book in
+                            Button {
+                                playback.open(book, startPlaying: true)
+                                showingPlayer = true
+                            } label: {
+                                Label(book.title, systemImage: "play.circle")
+                            }
+                        }
+                        .onDelete { offsets in
+                            var ids = catalog.queuedBookIDs
+                            ids.remove(atOffsets: offsets)
+                            updateQueue(ids)
+                        }
+                        .onMove { offsets, destination in
+                            var ids = catalog.queuedBookIDs
+                            ids.move(fromOffsets: offsets, toOffset: destination)
+                            updateQueue(ids)
+                        }
+                    }
+                    Section("Add to Up Next") {
+                        let queued = Set(catalog.queuedBookIDs)
+                        ForEach(catalog.books.filter { !queued.contains($0.id) }) { book in
+                            Button {
+                                updateQueue(catalog.queuedBookIDs + [book.id])
+                            } label: {
+                                Label(book.title, systemImage: "plus")
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("Up Next")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        EditButton()
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showingPlayer) {
+            PlayerView(library: library, playback: playback)
+        }
+        .alert("Couldn’t update Up Next", isPresented: Binding(
+            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK") { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func updateQueue(_ ids: [UUID]) {
+        do {
+            try library.updateQueue(ids)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }

@@ -78,6 +78,23 @@ struct LibraryStoreTests {
         #expect(!reopened.isFavorite(first.id) && !reopened.isFavorite(last.id))
     }
 
+    @Test func upNextKeepsItsOrderAcrossReopening() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let ids = Array(store.books.map(\.id).reversed())
+        try store.updateQueue(ids)
+        #expect(throws: (any Error).self) { try store.updateQueue(ids + ids) }
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        guard case .ready(let catalog) = reopened.catalog else {
+            Issue.record("Expected to reopen the library")
+            return
+        }
+        #expect(catalog.queuedBooks.map(\.id) == ids)
+    }
+
     @Test func interruptedFirstImportIsRemovedWhenCatalogIsAbsent() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }
