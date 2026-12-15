@@ -14,6 +14,7 @@ struct LibraryView: View {
     @State private var creatingFolder = false
     @State private var choosingFile = false
     @State private var showingStorageManager = false
+    @State private var showingListeningDashboard = false
     @State private var importMode: ImportMode = .single
     @State private var chapterSelection: ChapterSelection?
     @State private var mp3Selection: MP3Selection?
@@ -73,6 +74,11 @@ struct LibraryView: View {
                             showingStorageManager = true
                         } label: {
                             Label("Storage Manager", systemImage: "internaldrive")
+                        }
+                        Button {
+                            showingListeningDashboard = true
+                        } label: {
+                            Label("Listening Dashboard", systemImage: "chart.bar.xaxis")
                         }
                         Section("Appearance") {
                             Picker("Appearance", selection: $appearance) {
@@ -179,6 +185,9 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showingStorageManager) {
             StorageManagerView(library: library)
+        }
+        .sheet(isPresented: $showingListeningDashboard) {
+            ListeningDashboardView(library: library)
         }
         .sheet(isPresented: $showingPlayer) {
             PlayerView(library: library, playback: playback)

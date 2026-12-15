@@ -20,6 +20,7 @@
 		A1000000000000000000000B /* BookCoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* BookCoverView.swift */; };
 		A1000000000000000000000C /* AddToBookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* AddToBookView.swift */; };
 		A10000000000000000000071 /* StorageManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000071 /* StorageManagerView.swift */; };
+		A10000000000000000000072 /* ListeningDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000072 /* ListeningDashboardView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -37,6 +38,7 @@
 		A2000000000000000000000C /* BookCoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookCoverView.swift; sourceTree = "<group>"; };
 		A2000000000000000000000D /* AddToBookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToBookView.swift; sourceTree = "<group>"; };
 		A20000000000000000000071 /* StorageManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageManagerView.swift; sourceTree = "<group>"; };
+		A20000000000000000000072 /* ListeningDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningDashboardView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -73,6 +75,7 @@
 				A2000000000000000000000B /* ChapterAssistanceView.swift */,
 				A2000000000000000000000D /* AddToBookView.swift */,
 				A20000000000000000000071 /* StorageManagerView.swift */,
+				A20000000000000000000072 /* ListeningDashboardView.swift */,
 				A20000000000000000000006 /* Assets.xcassets */,
 				A20000000000000000000007 /* Info.plist */,
 			);
@@ -174,6 +177,7 @@
 				A10000000000000000000009 /* ChapterListView.swift in Sources */,
 				A1000000000000000000000C /* AddToBookView.swift in Sources */,
 				A10000000000000000000071 /* StorageManagerView.swift in Sources */,
+				A10000000000000000000072 /* ListeningDashboardView.swift in Sources */,
 				A1000000000000000000000A /* ChapterAssistanceView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
