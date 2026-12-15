@@ -90,6 +90,35 @@ public final class LibraryStore {
         }
     }
 
+    public func exportBackup(to folder: URL) async throws {
+        if case .importing = importState { throw AddToBookError.importInProgress }
+        guard case .ready(let snapshot) = catalog else { throw LibraryError.unavailableCatalog }
+        let directory = directory
+        try await Task.detached(priority: .userInitiated) {
+            try LibraryBackup.export(snapshot, from: directory, to: folder)
+        }.value
+    }
+
+    public func restoreBackup(from folder: URL, beforeReplacing: () -> Void) async throws {
+        if case .importing = importState { throw AddToBookError.importInProgress }
+        let parent = directory.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        let stage = parent.appendingPathComponent(".audiobook-restore-" + UUID().uuidString, isDirectory: true)
+        let restored = try await Task.detached(priority: .userInitiated) {
+            try LibraryBackup.stageBackup(at: folder, in: stage)
+        }.value
+        defer {
+            Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: stage) }
+        }
+        try Task.checkCancellation()
+        if case .importing = importState { throw AddToBookError.importInProgress }
+        try LibraryBackup.prepareLiveDirectory(at: directory)
+        beforeReplacing()
+        try LibraryBackup.swap(stage, with: directory)
+        catalog = .ready(restored)
+        importState = .idle
+    }
+
     public func audioURL(for book: Book) throws -> URL {
         try audioURL(for: book.audioFilePath)
     }

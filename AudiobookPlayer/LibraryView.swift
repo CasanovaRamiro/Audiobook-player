@@ -3,6 +3,7 @@ import CoreTransferable
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct LibraryView: View {
     let library: LibraryStore
@@ -18,6 +19,13 @@ struct LibraryView: View {
     @State private var showingPlayer = false
     @State private var renamingFolder: Folder?
     @State private var listeningStatus: Book.ListeningStatus?
+
+    @State private var pendingRestore: URL?
+    @State private var confirmingRestore = false
+    @State private var backupBusy = false
+    @State private var backupNotice: String?
+    @State private var exportingBackup = false
+    @State private var backupFolder: URL?
 
     var body: some View {
         NavigationStack {
@@ -42,6 +50,14 @@ struct LibraryView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Toggle("Smart Rewind", isOn: $smartRewindEnabled)
+                        Section("Library Backup") {
+                            if case .ready = library.catalog {
+                                Button("Export Backup…") { exportBackup() }
+                                    .disabled(isImporting || backupBusy)
+                            }
+                            Button("Restore Backup…") { chooseFiles(for: .backup) }
+                                .disabled(isImporting || backupBusy)
+                        }
                         Section("Appearance") {
                             Picker("Appearance", selection: $appearance) {
                                 ForEach(AppAppearance.allCases, id: \.self) { option in
@@ -74,18 +90,55 @@ struct LibraryView: View {
             }
             .fileImporter(
                 isPresented: $choosingFile,
-                allowedContentTypes: importMode == .chapters ? [.mp3] : AudioImport.supportedContentTypes,
+                allowedContentTypes: importMode == .backup ? [.folder] :
+                    (importMode == .chapters ? [.mp3] : AudioImport.supportedContentTypes),
                 allowsMultipleSelection: importMode == .chapters
             ) { result in
                 switch result {
                 case .success(let files):
                     prepareImport(files)
                 case .failure(let error):
-                    library.reportImportFailure(error)
+                    if importMode == .backup {
+                        backupNotice = error.localizedDescription
+                    } else {
+                        library.reportImportFailure(error)
+                    }
                 }
             }
             .sheet(isPresented: $creatingFolder) {
                 NewFolderView(library: library, parentID: nil)
+            }
+        }
+        .disabled(backupBusy)
+        .overlay {
+            if backupBusy {
+                ProgressView("Preparing library backup…")
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .confirmationDialog("Replace this library?", isPresented: $confirmingRestore, titleVisibility: .visible) {
+            Button("Replace Library", role: .destructive) {
+                guard let source = pendingRestore else { return }
+                pendingRestore = nil
+                restoreBackup(from: source)
+            }
+            Button("Cancel", role: .cancel) { pendingRestore = nil }
+        } message: {
+            Text("This replaces the app’s current books, audio, and progress with the selected backup. Export your current library first if you want to keep it.")
+        }
+        .alert("Library Backup", isPresented: Binding(
+            get: { backupNotice != nil },
+            set: { if !$0 { backupNotice = nil } }
+        )) {
+            Button("OK") { backupNotice = nil }
+        } message: {
+            Text(backupNotice ?? "")
+        }
+        .sheet(isPresented: $exportingBackup, onDismiss: cleanBackupExport) {
+            if let backupFolder {
+                BackupExportPicker(folder: backupFolder) { exportingBackup = false }
+                    .ignoresSafeArea()
             }
         }
         .sheet(item: $mp3Selection) { selection in
@@ -106,6 +159,43 @@ struct LibraryView: View {
         }
     }
 
+    private func exportBackup() {
+        backupBusy = true
+        playback.saveProgress()
+        let stamp = UUID().uuidString.prefix(8)
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Audiobook Backup " + stamp, isDirectory: true)
+        Task {
+            defer { backupBusy = false }
+            do {
+                try await library.exportBackup(to: folder)
+                backupFolder = folder
+                exportingBackup = true
+            } catch {
+                backupNotice = error.localizedDescription
+            }
+        }
+    }
+
+    private func restoreBackup(from source: URL) {
+        backupBusy = true
+        Task {
+            defer { backupBusy = false }
+            do {
+                try await library.restoreBackup(from: source, beforeReplacing: playback.prepareForLibraryRestore)
+                backupNotice = "Library restored."
+            } catch {
+                backupNotice = error.localizedDescription
+            }
+        }
+    }
+
+    private func cleanBackupExport() {
+        guard let folder = backupFolder else { return }
+        backupFolder = nil
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
+    }
+
     private func chooseFiles(for mode: ImportMode) {
         importMode = mode
         choosingFile = true
@@ -113,6 +203,10 @@ struct LibraryView: View {
 
     private func prepareImport(_ files: [URL]) {
         switch importMode {
+        case .backup:
+            guard let folder = files.first else { return }
+            pendingRestore = folder
+            confirmingRestore = true
         case .single:
             guard let file = files.first else { return }
             if file.pathExtension.lowercased() == "mp3" {
@@ -190,7 +284,8 @@ private extension Book.ListeningStatus {
 }
 
 private enum ImportMode {
-    case single
+    case backup
+        case single
     case chapters
 }
 
@@ -1081,6 +1176,36 @@ private struct NewFolderView: View {
             dismiss()
         } catch {
             issue = error.localizedDescription
+        }
+    }
+}
+
+
+private struct BackupExportPicker: UIViewControllerRepresentable {
+    let folder: URL
+    let onDismiss: () -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forExporting: [folder], asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(onDismiss: onDismiss) }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onDismiss: () -> Void
+
+        init(onDismiss: @escaping () -> Void) { self.onDismiss = onDismiss }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onDismiss()
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onDismiss()
         }
     }
 }

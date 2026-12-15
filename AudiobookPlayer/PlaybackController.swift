@@ -137,6 +137,14 @@ final class PlaybackController {
         load(book, startPlaying: startPlaying)
     }
 
+    func prepareForLibraryRestore() {
+        saveProgress()
+        resetPlayer()
+        cancelSleepTimer()
+        unsavedHistory.removeAll()
+        selection = .none
+    }
+
     func requirePausedForAddToBook(_ sourceID: UUID) throws {
         guard selection.book?.id == sourceID, !isPlaying, pendingSeek == nil, playbackSession == nil else {
             throw AddToBookPlaybackError()

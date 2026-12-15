@@ -4,6 +4,43 @@ import Testing
 
 @MainActor
 struct LibraryStoreTests {
+    @Test func backupRoundTripRestoresAudioAndProgressOnlyAfterValidation() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        let media = Data("backup sample".utf8)
+        try media.write(to: sandbox.source)
+        let original = LibraryStore(directory: sandbox.library)
+        await original.importBook(from: sandbox.source) { _ in 60 }
+        let book = try #require(original.books.first)
+        try original.saveProgress(for: book.id, position: 25, duration: 60)
+
+        let backup = sandbox.directory.appendingPathComponent("Backup")
+        try await original.exportBackup(to: backup)
+        let targetURL = sandbox.directory.appendingPathComponent("Target")
+        let target = LibraryStore(directory: targetURL)
+        await target.importBook(from: sandbox.source) { _ in 120 }
+        let other = try #require(target.books.first)
+        var prepared = false
+        let backedUpAudio = backup.appendingPathComponent(book.audioFilePath)
+        try FileManager.default.removeItem(at: backedUpAudio)
+
+        await #expect(throws: (any Error).self) {
+            try await target.restoreBackup(from: backup) { prepared = true }
+        }
+        #expect(!prepared)
+        #expect(target.books.first?.id == other.id)
+        #expect(LibraryStore(directory: targetURL).books.first?.id == other.id)
+
+        try media.write(to: backedUpAudio)
+        try await target.restoreBackup(from: backup) { prepared = true }
+        #expect(prepared)
+        let reopened = LibraryStore(directory: targetURL)
+        let restored = try #require(reopened.books.first)
+        #expect(restored.id == book.id)
+        #expect(restored.position == 25)
+        #expect(try Data(contentsOf: reopened.audioURL(for: restored)) == media)
+    }
+
     @Test func interruptedFirstImportIsRemovedWhenCatalogIsAbsent() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }
