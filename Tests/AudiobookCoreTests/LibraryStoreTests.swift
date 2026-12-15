@@ -41,6 +41,43 @@ struct LibraryStoreTests {
         #expect(try Data(contentsOf: reopened.audioURL(for: restored)) == media)
     }
 
+    @Test func batchMovesAndFavoritesAreOrderedAndRejectStaleSelections() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let first = try #require(store.books.first)
+        let last = try #require(store.books.last)
+        try store.createFolder(named: "Selected books")
+        let folder = try #require(store.folders.first)
+
+        #expect(throws: (any Error).self) {
+            try store.moveBooks([first.id, UUID()], to: folder.id)
+        }
+        #expect(store.books.first?.folderID == nil)
+
+        let selection = [last.id, first.id, last.id]
+        #expect(throws: (any Error).self) {
+            try store.setFavorites([last.id, UUID()], isFavorite: true)
+        }
+        #expect(!store.isFavorite(last.id))
+
+        try store.moveBooks(selection, to: folder.id)
+        try store.setFavorites(selection, isFavorite: true)
+        let reopened = LibraryStore(directory: sandbox.library)
+        guard case .ready(let catalog) = reopened.catalog else {
+            Issue.record("Expected a ready catalog")
+            return
+        }
+        #expect(catalog.items(in: folder.id) == [.book(last.id), .book(first.id)])
+        #expect(catalog.favoriteBookIDs == [last.id, first.id])
+
+        try reopened.moveBooks(selection, to: nil)
+        try reopened.setFavorites(selection, isFavorite: false)
+        #expect(reopened.books.allSatisfy { $0.folderID == nil })
+        #expect(!reopened.isFavorite(first.id) && !reopened.isFavorite(last.id))
+    }
+
     @Test func interruptedFirstImportIsRemovedWhenCatalogIsAbsent() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }

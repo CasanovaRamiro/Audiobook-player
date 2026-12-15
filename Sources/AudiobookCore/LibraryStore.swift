@@ -326,17 +326,24 @@ public final class LibraryStore {
     }
 
     public func moveBook(for id: UUID, to folderID: UUID?) throws {
+        try moveBooks([id], to: folderID)
+    }
+
+    public func moveBooks(_ ids: [UUID], to folderID: UUID?) throws {
         guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
-        guard let index = library.books.firstIndex(where: { $0.id == id }) else {
-            throw LibraryError.missingBook
-        }
         if let folderID, !library.folders.contains(where: { $0.id == folderID }) {
             throw LibraryError.missingFolder
         }
-        guard library.books[index].folderID != folderID else { return }
-        library.books[index].folderID = folderID
-        library.order.removeAll { $0 == .book(id) }
-        library.order.append(.book(id))
+        let selected = Set(ids)
+        let selectedIndices = library.books.indices.filter { selected.contains(library.books[$0].id) }
+        guard selectedIndices.count == selected.count else { throw LibraryError.missingBook }
+        let changed = selectedIndices.filter { library.books[$0].folderID != folderID }
+        guard !changed.isEmpty else { return }
+        let moved = Set(changed.map { LibraryItemID.book(library.books[$0].id) })
+        for index in changed { library.books[index].folderID = folderID }
+        library.order.removeAll { moved.contains($0) }
+        var pending = moved
+        library.order.append(contentsOf: ids.map(LibraryItemID.book).filter { pending.remove($0) != nil })
         try writeCatalog(library)
     }
 
@@ -485,14 +492,21 @@ public final class LibraryStore {
     }
 
     public func setFavorite(for id: UUID, isFavorite: Bool) throws {
+        try setFavorites([id], isFavorite: isFavorite)
+    }
+
+    public func setFavorites(_ ids: [UUID], isFavorite: Bool) throws {
         guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
-        guard library.books.contains(where: { $0.id == id }) else { throw LibraryError.missingBook }
-        guard library.favoriteBookIDs.contains(id) != isFavorite else { return }
+        let selected = Set(ids)
+        guard selected.isSubset(of: Set(library.books.map(\.id))) else { throw LibraryError.missingBook }
+        let previous = library.favoriteBookIDs
         if isFavorite {
-            library.favoriteBookIDs.append(id)
+            var existing = Set(previous)
+            library.favoriteBookIDs.append(contentsOf: ids.filter { existing.insert($0).inserted })
         } else {
-            library.favoriteBookIDs.removeAll { $0 == id }
+            library.favoriteBookIDs.removeAll { selected.contains($0) }
         }
+        guard previous != library.favoriteBookIDs else { return }
         try writeCatalog(library)
     }
 

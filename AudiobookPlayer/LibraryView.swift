@@ -73,6 +73,7 @@ struct LibraryView: View {
                 if case .ready = library.catalog {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         ListeningStatusFilter(selection: $listeningStatus)
+                        SelectLibraryBooksButton(library: library, folderID: nil, status: listeningStatus)
                         Button {
                             creatingFolder = true
                         } label: {
@@ -387,6 +388,7 @@ private struct FolderView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ListeningStatusFilter(selection: $listeningStatus)
+                SelectLibraryBooksButton(library: library, folderID: folderID, status: listeningStatus)
                 Button {
                     creatingFolder = true
                 } label: {
@@ -1034,9 +1036,119 @@ private struct LibraryDropDelegate: DropDelegate {
     }
 }
 
-struct MoveBookView: View {
-    let bookID: UUID
+private struct SelectLibraryBooksButton: View {
     let library: LibraryStore
+    let folderID: UUID?
+    let status: Book.ListeningStatus?
+    @State private var selecting = false
+
+    var body: some View {
+        if case .ready(let catalog) = library.catalog {
+            let orderedIDs = catalog.items(in: folderID, matching: status).compactMap { item -> UUID? in
+                guard case .book(let id) = item else { return nil }
+                return id
+            }
+            Button {
+                selecting = true
+            } label: {
+                Label("Select audiobooks", systemImage: "checkmark.circle")
+            }
+            .disabled(orderedIDs.isEmpty)
+            .sheet(isPresented: $selecting) {
+                SelectLibraryBooksView(library: library, bookIDs: orderedIDs)
+            }
+        }
+    }
+}
+
+private struct SelectLibraryBooksView: View {
+    let library: LibraryStore
+    let bookIDs: [UUID]
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection: Set<UUID> = []
+    @State private var showingMove = false
+    @State private var issue: String?
+
+    var body: some View {
+        let booksByID = Dictionary(uniqueKeysWithValues: library.books.map { ($0.id, $0) })
+        let books = bookIDs.compactMap { booksByID[$0] }
+        let selected = books.filter { selection.contains($0.id) }.map(\.id)
+
+        NavigationStack {
+            List {
+                if let issue {
+                    Text(issue).foregroundStyle(.red)
+                }
+                ForEach(books) { book in
+                    Button {
+                        if selection.remove(book.id) == nil { selection.insert(book.id) }
+                    } label: {
+                        HStack {
+                            LibraryBookLabel(book: book, library: library)
+                            Spacer()
+                            Image(systemName: selection.contains(book.id) ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(.tint)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection.contains(book.id) ? [.isSelected] : [])
+                }
+            }
+            .navigationTitle("Select Audiobooks")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Menu {
+                        Button("Move…", systemImage: "folder") { showingMove = true }
+                        Button("Add to Favorites", systemImage: "star") {
+                            setFavorites(selected, to: true)
+                        }
+                        .disabled(selected.allSatisfy { library.isFavorite($0) })
+                        Button("Remove from Favorites", systemImage: "star.slash") {
+                            setFavorites(selected, to: false)
+                        }
+                        .disabled(selected.allSatisfy { !library.isFavorite($0) })
+                    } label: {
+                        Text("Actions (\(selected.count))")
+                    }
+                    .disabled(selected.isEmpty)
+                }
+            }
+            .sheet(isPresented: $showingMove) {
+                MoveBookView(bookIDs: selected, library: library) { selection.removeAll() }
+            }
+        }
+    }
+
+    private func setFavorites(_ selected: [UUID], to isFavorite: Bool) {
+        do {
+            try library.setFavorites(selected, isFavorite: isFavorite)
+            dismiss()
+        } catch {
+            issue = error.localizedDescription
+        }
+    }
+}
+
+struct MoveBookView: View {
+    let bookIDs: [UUID]
+    let library: LibraryStore
+    let onMove: (() -> Void)?
+
+    init(bookID: UUID, library: LibraryStore) {
+        self.init(bookIDs: [bookID], library: library)
+    }
+
+    init(bookIDs: [UUID], library: LibraryStore, onMove: (() -> Void)? = nil) {
+        self.bookIDs = bookIDs
+        self.library = library
+        self.onMove = onMove
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var issue: String?
@@ -1065,6 +1177,8 @@ struct MoveBookView: View {
                 } header: {
                     Text(folderPath(to: folder))
                 }
+            } else if onMove != nil {
+                Section { destination(folderID: nil) }
             }
             if !folders.isEmpty {
                 Section("Folders") {
@@ -1076,7 +1190,7 @@ struct MoveBookView: View {
                 }
             }
         }
-        .navigationTitle(folder?.name ?? "Move Audiobook")
+        .navigationTitle(folder?.name ?? (bookIDs.count == 1 ? "Move Audiobook" : "Move Audiobooks"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -1096,18 +1210,20 @@ struct MoveBookView: View {
         return names.reversed().joined(separator: " / ")
     }
 
-    private func destination(folderID: UUID) -> some View {
-        let isCurrent = library.books.first { $0.id == bookID }?.folderID == folderID
+    private func destination(folderID: UUID?) -> some View {
+        let books = library.books.filter { bookIDs.contains($0.id) }
+        let isCurrent = books.count == bookIDs.count && books.allSatisfy { $0.folderID == folderID }
         return Button {
             do {
-                try library.moveBook(for: bookID, to: folderID)
+                try library.moveBooks(bookIDs, to: folderID)
+                onMove?()
                 dismiss()
             } catch {
                 issue = error.localizedDescription
             }
         } label: {
             HStack {
-                Label("Move Here", systemImage: "folder")
+                Label(folderID == nil ? "Move to Library" : "Move Here", systemImage: "folder")
                 if isCurrent {
                     Spacer()
                     Text("Current")
