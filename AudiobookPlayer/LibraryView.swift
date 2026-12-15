@@ -447,6 +447,47 @@ private struct ContinueListeningBookLabel: View {
     }
 }
 
+private struct LibraryBookLabel: View {
+    let book: Book
+    let library: LibraryStore
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            BookCoverView(book: book, library: library, size: 52)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(book.title)
+                    .font(.headline)
+                if let author = book.author, !author.isEmpty {
+                    Text(author)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if let narrator = book.narrator, !narrator.isEmpty {
+                    Text("Narrated by \(narrator)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(listeningDetail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if book.listeningStatus == .inProgress,
+                   let duration = PlaybackTime.knownDuration(book.duration) {
+                    let fraction = PlaybackTime.clamp(book.position, duration: duration) / duration
+                    ProgressView(value: fraction)
+                        .accessibilityLabel("Listening progress")
+                }
+            }
+        }
+    }
+
+    private var listeningDetail: String {
+        let status = book.listeningStatus.title
+        guard book.listeningStatus != .finished, book.position > 0 else { return status }
+        return "\(status) · Saved at \(audiobookTime(book.position))"
+    }
+}
+
 private struct LibraryRows: View {
     let library: LibraryStore
     let folderID: UUID?
@@ -815,20 +856,10 @@ private struct LibraryRows: View {
     }
 
     private func bookButton(_ book: Book) -> some View {
-        let status = book.listeningStatus.title
-        let detail = book.position > 0 ? "\(status) · Saved at \(audiobookTime(book.position))" : status
-        return Button {
+        Button {
             show(book)
         } label: {
-            HStack(spacing: 12) {
-                BookCoverView(book: book, library: library, size: 44)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(book.title)
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
+            LibraryBookLabel(book: book, library: library)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
