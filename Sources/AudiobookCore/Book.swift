@@ -50,6 +50,20 @@ public struct Book: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
+    public enum PlaybackSpeed: Int, CaseIterable, Codable, Sendable {
+        case threeQuarter = 75
+        case normal = 100
+        case oneAndQuarter = 125
+        case oneAndHalf = 150
+        case oneAndThreeQuarter = 175
+        case double = 200
+
+        public var multiplier: Double { Double(rawValue) / 100 }
+    }
+
+    var savedPlaybackSpeed: PlaybackSpeed?
+    public var playbackSpeed: PlaybackSpeed { savedPlaybackSpeed ?? .normal }
+
     public let id: UUID
     public internal(set) var title: String
     public internal(set) var author: String?

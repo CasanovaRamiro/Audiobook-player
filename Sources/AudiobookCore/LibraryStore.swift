@@ -615,6 +615,14 @@ public final class LibraryStore {
         try writeCatalog(library)
     }
 
+    public func setPlaybackSpeed(_ speed: Book.PlaybackSpeed, for id: UUID) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        guard let index = library.books.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingBook }
+        guard library.books[index].playbackSpeed != speed else { return }
+        library.books[index].savedPlaybackSpeed = speed == .normal ? nil : speed
+        try writeCatalog(library)
+    }
+
     public func setFinished(for id: UUID, isFinished: Bool) throws {
         guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
         guard let index = library.books.firstIndex(where: { $0.id == id }) else { throw LibraryError.missingBook }

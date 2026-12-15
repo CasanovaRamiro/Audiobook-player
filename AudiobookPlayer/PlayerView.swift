@@ -119,6 +119,21 @@ struct PlayerView: View {
                                     bookIssue = error.localizedDescription
                                 }
                             }
+                            Picker("Playback Speed", selection: Binding(
+                                get: { book.playbackSpeed },
+                                set: { speed in
+                                    do {
+                                        try playback.setPlaybackSpeed(speed, for: book.id)
+                                    } catch {
+                                        bookIssue = error.localizedDescription
+                                    }
+                                }
+                            )) {
+                                ForEach(Book.PlaybackSpeed.allCases, id: \.self) { speed in
+                                    Text(speed.multiplier.formatted() + "×").tag(speed)
+                                }
+                            }
+                            .pickerStyle(.menu)
                             Button("Edit Metadata") { bookSheet = .metadata }
                             if book.isStandaloneMP3 {
                                 Button("Add to Book") {
@@ -261,7 +276,7 @@ struct PlayerView: View {
                     }
                 case .endOfChapter(let end, _):
                     Text("End of chapter")
-                    sleepCountdown(end - playback.position)
+                    sleepCountdown((end - playback.position) / (currentBook?.playbackSpeed.multiplier ?? 1))
                 }
                 HStack {
                     Button("Cancel", action: playback.cancelSleepTimer)

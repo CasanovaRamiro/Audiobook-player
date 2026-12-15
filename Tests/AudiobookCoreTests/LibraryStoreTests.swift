@@ -115,6 +115,20 @@ struct LibraryStoreTests {
         #expect(reopened.books.contains { $0.id == book.id })
     }
 
+    @Test func playbackSpeedDefaultsToNormalAndPersistsPerBook() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let first = try #require(store.books.first)
+        #expect(first.playbackSpeed == .normal)
+        try store.setPlaybackSpeed(.oneAndHalf, for: first.id)
+        let reopened = LibraryStore(directory: sandbox.library)
+        #expect(reopened.books.map(\.playbackSpeed) == [.oneAndHalf, .normal])
+        try reopened.setPlaybackSpeed(.normal, for: first.id)
+        #expect(LibraryStore(directory: sandbox.library).books.map(\.playbackSpeed) == [.normal, .normal])
+    }
+
     @Test func interruptedFirstImportIsRemovedWhenCatalogIsAbsent() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }
