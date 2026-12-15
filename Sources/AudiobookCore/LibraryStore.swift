@@ -441,6 +441,9 @@ public final class LibraryStore {
         library.order.removeAll { $0 == .book(source.id) }
         library.favoriteBookIDs.removeAll { $0 == source.id }
         library.queuedBookIDs.removeAll { $0 == source.id }
+        for index in library.collections.indices {
+            library.collections[index].bookIDs.removeAll { $0 == source.id }
+        }
         try writeCatalog(library)
         return review.updatedDestination
     }
@@ -519,6 +522,30 @@ public final class LibraryStore {
         }
         guard bookIDs != library.queuedBookIDs else { return }
         library.queuedBookIDs = bookIDs
+        try writeCatalog(library)
+    }
+
+    public func saveCollection(id: UUID, name: String, bookIDs: [UUID]) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw LibraryError.invalidTitle }
+        guard Set(bookIDs).count == bookIDs.count,
+              Set(bookIDs).isSubset(of: Set(library.books.map(\.id))) else {
+            throw LibraryError.invalidOrder
+        }
+        let collection = BookCollection(id: id, name: name, bookIDs: bookIDs)
+        if let index = library.collections.firstIndex(where: { $0.id == id }) {
+            library.collections[index] = collection
+        } else {
+            library.collections.append(collection)
+        }
+        try writeCatalog(library)
+    }
+
+    public func removeCollection(_ id: UUID) throws {
+        guard case .ready(var library) = catalog else { throw LibraryError.unavailableCatalog }
+        guard library.collections.contains(where: { $0.id == id }) else { return }
+        library.collections.removeAll { $0.id == id }
         try writeCatalog(library)
     }
 

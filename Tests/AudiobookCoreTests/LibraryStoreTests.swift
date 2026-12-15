@@ -95,6 +95,26 @@ struct LibraryStoreTests {
         #expect(catalog.queuedBooks.map(\.id) == ids)
     }
 
+    @Test func removingACollectionDoesNotRemoveItsBooks() throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        try sandbox.seedLegacyCatalog()
+        let store = LibraryStore(directory: sandbox.library)
+        let id = UUID()
+        let book = try #require(store.books.first)
+        try store.saveCollection(id: id, name: " Weekend ", bookIDs: [book.id])
+
+        let reopened = LibraryStore(directory: sandbox.library)
+        guard case .ready(let catalog) = reopened.catalog else {
+            Issue.record("Expected to reopen the library")
+            return
+        }
+        #expect(catalog.collections.first?.name == "Weekend")
+        #expect(catalog.collections.first?.bookIDs == [book.id])
+        try reopened.removeCollection(id)
+        #expect(reopened.books.contains { $0.id == book.id })
+    }
+
     @Test func interruptedFirstImportIsRemovedWhenCatalogIsAbsent() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }

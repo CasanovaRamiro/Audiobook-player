@@ -18,6 +18,7 @@ struct LibraryView: View {
     @State private var mp3Selection: MP3Selection?
     @State private var showingPlayer = false
     @State private var showingQueue = false
+    @State private var showingCollections = false
     @State private var renamingFolder: Folder?
     @State private var listeningStatus: Book.ListeningStatus?
 
@@ -53,6 +54,9 @@ struct LibraryView: View {
                         if case .ready = library.catalog {
                             Button("Up Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
                                 showingQueue = true
+                            }
+                            Button("Series & Collections", systemImage: "books.vertical") {
+                                showingCollections = true
                             }
                         }
                         Toggle("Smart Rewind", isOn: $smartRewindEnabled)
@@ -150,6 +154,9 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showingQueue) {
             UpNextView(library: library, playback: playback)
+        }
+        .sheet(isPresented: $showingCollections) {
+            CollectionsView(library: library, playback: playback)
         }
         .sheet(item: $mp3Selection) { selection in
             AddToBookView(source: .files(selection.file), library: library, playback: playback)
@@ -1438,6 +1445,171 @@ private struct UpNextView: View {
     private func updateQueue(_ ids: [UUID]) {
         do {
             try library.updateQueue(ids)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct CollectionsView: View {
+    let library: LibraryStore
+    let playback: PlaybackController
+    @Environment(\.dismiss) private var dismiss
+    @State private var edit: CollectionDraft?
+    @State private var showingPlayer = false
+
+    private struct CollectionDraft: Identifiable {
+        let id: UUID
+        var name: String
+        var members: Set<UUID>
+    }
+
+    var body: some View {
+        NavigationStack {
+            if case .ready(let catalog) = library.catalog {
+                List {
+                    Section("Collections") {
+                        Button("New Collection", systemImage: "plus") {
+                            edit = CollectionDraft(id: UUID(), name: "", members: [])
+                        }
+                        ForEach(catalog.collections) { collection in
+                            NavigationLink(collection.name) {
+                                bookList(catalog.books.filter { collection.bookIDs.contains($0.id) })
+                                    .navigationTitle(collection.name)
+                                    .toolbar {
+                                        Button("Edit") {
+                                            edit = CollectionDraft(
+                                                id: collection.id, name: collection.name,
+                                                members: Set(collection.bookIDs)
+                                            )
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                    Section("Series") {
+                        let series = groupedSeries(catalog.books)
+                        if series.isEmpty {
+                            Text("Set a book’s Series in its metadata to see it here.")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(series.keys.sorted(), id: \.self) { title in
+                            NavigationLink(title) {
+                                bookList(series[title] ?? [])
+                                    .navigationTitle(title)
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("Series & Collections")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+            }
+        }
+        .sheet(item: $edit) { draft in
+            CollectionEditor(
+                library: library, id: draft.id, name: draft.name,
+                members: draft.members, existing: !draft.name.isEmpty
+            )
+        }
+        .sheet(isPresented: $showingPlayer) {
+            PlayerView(library: library, playback: playback)
+        }
+    }
+
+    private func groupedSeries(_ books: [Book]) -> [String: [Book]] {
+        var groups: [String: [Book]] = [:]
+        for book in books {
+            guard let series = book.series?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !series.isEmpty else { continue }
+            groups[series, default: []].append(book)
+        }
+        return groups
+    }
+
+    private func bookList(_ books: [Book]) -> some View {
+        List(books) { book in
+            Button(book.title) {
+                playback.open(book)
+                showingPlayer = true
+            }
+        }
+        .overlay {
+            if books.isEmpty {
+                ContentUnavailableView("No books in this collection", systemImage: "books.vertical")
+            }
+        }
+    }
+}
+
+private struct CollectionEditor: View {
+    let library: LibraryStore
+    let id: UUID
+    @State var name: String
+    @State var members: Set<UUID>
+    let existing: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmingRemoval = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Collection name", text: $name)
+                Section("Books") {
+                    ForEach(library.books) { book in
+                        Toggle(book.title, isOn: Binding(
+                            get: { members.contains(book.id) },
+                            set: { selected in
+                                if selected { members.insert(book.id) }
+                                else { members.remove(book.id) }
+                            }
+                        ))
+                    }
+                }
+                if existing {
+                    Button("Remove Collection", role: .destructive) { confirmingRemoval = true }
+                }
+            }
+            .navigationTitle(existing ? "Edit Collection" : "New Collection")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        update {
+                            let ids = library.books.map(\.id).filter { members.contains($0) }
+                            try library.saveCollection(id: id, name: name, bookIDs: ids)
+                        }
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .confirmationDialog("Remove this collection?", isPresented: $confirmingRemoval) {
+                Button("Remove Collection", role: .destructive) {
+                    update { try library.removeCollection(id) }
+                }
+            } message: {
+                Text("Your books and listening progress will stay in the library.")
+            }
+            .alert("Couldn’t update the collection", isPresented: Binding(
+                get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button("OK") { errorMessage = nil }
+            } message: {
+                Text(errorMessage ?? "")
+            }
+        }
+    }
+
+    private func update(_ change: () throws -> Void) {
+        do {
+            try change()
+            dismiss()
         } catch {
             errorMessage = error.localizedDescription
         }
