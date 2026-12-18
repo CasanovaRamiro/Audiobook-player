@@ -478,3 +478,26 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -proj
 2. Reorder Favorites and try dragging between Favorites and the ordinary library. Confirm cross-list drops preserve order and membership.
 3. Drag a book beside a folder to reorder, then over its center to check the distinct folder highlight and move into it. Confirm folders cannot be nested by dragging and Favorites cannot move books into folders.
 4. Cancel a drag and confirm the original order remains. After a valid drop, reopen and confirm order persists. Check normal book taps, folder navigation, rename controls, larger Dynamic Type, and drag feel on the iPhone. These UI journeys remain unverified by the agent.
+
+
+## Chapter-focused player and history, 2026-12-18
+
+The in-app progress bar and system Now Playing metadata use the active chapter interval. Saved progress and history events still use positions in the whole book. The five playback buttons include adjacent chapter navigation and 15-second skips. History combines adjacent sessions after a pause under two minutes in the same chapter. Major jump checkpoints remain selectable, and sleep timer stops keep their reason.
+
+### Core tests and simulator compilation
+
+All 52 core tests passed, including four cases for chapter boundaries, manual marker overrides, short-pause grouping, and history jump retention. The unsigned simulator build passed after the final history layout change. Xcode reported missing operating system version fields for the generic simulator device placeholder.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --disable-sandbox --scratch-path .build/xcode
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -quiet -project AudiobookPlayer.xcodeproj -scheme AudiobookPlayer -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+### Pending owner checks
+
+1. On the iPhone, open a book with short and long chapters. Verify the displayed chapter duration, elapsed time, scrubber, and adjacent chapter buttons. Check chapter transitions while playing.
+2. Lock the phone while listening. Verify chapter title, elapsed time, and duration update at a chapter boundary. Try the system scrubber and 15-second controls.
+3. Pause and resume within a chapter in under two minutes, then repeat with a longer pause. Check history block grouping, chapter-relative timestamps, jump checkpoints, and sleep timer stops. Tap saved positions and check Undo Jump and Smart Rewind.
+4. Repeat for grouped MP3 files, manual chapter markers, and a book without markers. Reopen the book and confirm your saved position.
+
+Audio continuity, lock-screen behavior, visual layout, and physical-device acceptance remain unverified.

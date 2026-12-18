@@ -7,12 +7,16 @@ struct PlayerView: View {
     let playback: PlaybackController
     @Environment(\.dismiss) private var dismiss
     @Environment(\.layoutDirection) private var layoutDirection
-    @GestureState private var scrubPreview: TimeInterval? = nil
+    @GestureState private var scrubPreview: ScrubPreview? = nil
     @State private var bookSheet: BookSheet?
     @State private var bookIssue: String?
     @State private var isEnteringSleepDuration = false
     @State private var sleepMinutesInput = ""
-    @State private var embeddedChapters: (bookID: UUID, markers: [Book.ChapterMarker])?
+
+    private struct ScrubPreview {
+        let chapter: ChapterSpan
+        let elapsed: TimeInterval
+    }
 
     private enum BookSheet: Hashable, Identifiable {
         case metadata
@@ -32,8 +36,6 @@ struct PlayerView: View {
 
     var body: some View {
         let book = currentBook
-        let markers = book.flatMap(chapterMarkers)
-        let embeddedMarkers = embeddedChapters?.bookID == book?.id ? embeddedChapters?.markers ?? [] : []
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
@@ -48,35 +50,40 @@ struct PlayerView: View {
                         ProgressView("Opening audiobook…")
                     case .ready(let selectedBook):
                         let book = book ?? selectedBook
+                        let timeline = playback.chapterTimeline(for: book)
+                        let chapter = scrubPreview?.chapter ?? timeline.chapter(at: playback.position)
                         VStack(alignment: .leading, spacing: 12) {
-                            if let chapter = ChapterProgress(book: book, position: scrubPreview ?? playback.position,
-                                                              duration: playback.duration, embeddedMarkers: embeddedMarkers) {
+                            if timeline.chapterCount > 0 {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    chapter.numberLabel
-                                        .font(.subheadline.monospacedDigit())
-                                        .foregroundStyle(.secondary)
+                                    if let number = chapter.number {
+                                        Text("Chapter \(number) of \(timeline.chapterCount)")
+                                            .font(.subheadline.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
                                     Text(chapter.title)
                                         .font(.headline)
                                 }
                                 .accessibilityElement(children: .combine)
                             }
-                            progress(markers: markers ?? [], embeddedMarkers: embeddedMarkers)
-                            if book.chapters != nil || markers != nil {
+                            progress(chapter: chapter, hasChapters: timeline.chapterCount > 0)
+                            if playback.isLoadingEmbeddedMarkers, book.chapterMarkers == nil {
+                                ProgressView("Loading chapters…")
+                            } else {
                                 Button {
                                     bookSheet = .chapters
                                 } label: {
                                     Label("Chapters", systemImage: "list.bullet")
                                 }
                                 .buttonStyle(.bordered)
-                            } else {
-                                ProgressView("Loading chapters…")
+                                if let issue = playback.embeddedChapterIssue, book.chapterMarkers == nil {
+                                    Text(issue)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
-                        VStack(spacing: 12) {
-                            primaryControls
-                            longerSkips
-                        }
-                        sleepTimerControls(embeddedMarkers: embeddedMarkers)
+                        primaryControls
+                        sleepTimerControls
                         if let issue = playback.issue {
                             Text(issue)
                                 .foregroundStyle(.red)
@@ -183,7 +190,7 @@ struct PlayerView: View {
                     AddToBookView(source: .standalone(sourceID), library: library, playback: playback)
                 case .chapters:
                     if let book = currentBook {
-                        ChapterListView(bookID: book.id, embeddedMarkers: embeddedChapters?.markers ?? [],
+                        ChapterListView(bookID: book.id, embeddedMarkers: playback.embeddedMarkers,
                                         library: library, playback: playback)
                     }
                 case .bookmarks(let bookID):
@@ -193,9 +200,6 @@ struct PlayerView: View {
                         ListeningHistoryView(bookID: book.id, library: library, playback: playback)
                     }
                 }
-            }
-            .task(id: book?.id) {
-                if let book { await loadEmbeddedChapters(for: book) }
             }
             .alert("Custom Sleep Timer", isPresented: $isEnteringSleepDuration) {
                 TextField("Minutes", text: $sleepMinutesInput)
@@ -216,27 +220,6 @@ struct PlayerView: View {
             } message: {
                 Text(bookIssue ?? "")
             }
-        }
-    }
-
-    private func chapterMarkers(for book: Book) -> [Book.ChapterMarker]? {
-        guard book.chapters == nil else { return nil }
-        if let saved = book.chapterMarkers { return saved }
-        guard book.audioFilePath.lowercased().hasSuffix(".m4b") else { return [] }
-        return embeddedChapters?.bookID == book.id ? embeddedChapters?.markers : nil
-    }
-
-    private func loadEmbeddedChapters(for book: Book) async {
-        guard chapterMarkers(for: book) == nil, book.chapters == nil else { return }
-        do {
-            let url = try library.audioURL(for: book)
-            let markers = try await AudioImport.embeddedChapters(at: url)
-            try Task.checkCancellation()
-            embeddedChapters = (book.id, markers.sorted { $0.start < $1.start })
-        } catch {
-            guard !Task.isCancelled else { return }
-            embeddedChapters = (book.id, [])
-            bookIssue = "Embedded chapters could not be read."
         }
     }
 
@@ -272,7 +255,7 @@ struct PlayerView: View {
     }
 
     @ViewBuilder
-    private func sleepTimerControls(embeddedMarkers: [Book.ChapterMarker]) -> some View {
+    private var sleepTimerControls: some View {
         if let timer = playback.sleepTimer {
             VStack(spacing: 8) {
                 switch timer {
@@ -280,7 +263,7 @@ struct PlayerView: View {
                     TimelineView(.periodic(from: .now, by: 1)) { _ in
                         sleepCountdown(ContinuousClock.now.duration(to: deadline) / .seconds(1))
                     }
-                case .endOfChapter(let end, _):
+                case .endOfChapter(let end):
                     Text("End of chapter")
                     sleepCountdown((end - playback.position) / (currentBook?.playbackSpeed.multiplier ?? 1))
                 }
@@ -293,8 +276,8 @@ struct PlayerView: View {
             }
         } else {
             Menu {
-                if playback.canStartChapterSleepTimer(embeddedMarkers: embeddedMarkers) {
-                    Button("End of chapter") { playback.startChapterSleepTimer(embeddedMarkers: embeddedMarkers) }
+                if playback.canStartChapterSleepTimer {
+                    Button("End of chapter", action: playback.startChapterSleepTimer)
                 }
                 ForEach([10, 20, 30, 45, 60], id: \.self) { minutes in
                     Button("\(minutes) minutes") { playback.startSleepTimer(minutes: minutes) }
@@ -318,36 +301,37 @@ struct PlayerView: View {
             .accessibilityValue(time)
     }
 
-    private func progress(markers: [Book.ChapterMarker], embeddedMarkers: [Book.ChapterMarker]) -> some View {
-        let position = scrubPreview ?? playback.position
-        let remaining = playback.remainingTime(at: position, embeddedMarkers: embeddedMarkers)
-        let bookTime = remaining.book.map { Text("\(audiobookTime($0.rounded(.up))) left in book") }
-        let chapterTime = remaining.chapter.map { Text("\(audiobookTime($0.rounded(.up))) left in chapter") }
+    private func progress(chapter: ChapterSpan, hasChapters: Bool) -> some View {
+        let position = scrubPreview?.elapsed ?? chapter.elapsed(at: playback.position)
+        let absolutePosition = chapter.absolutePosition(at: position)
+        let duration = chapter.duration
+        let bookTime = playback.duration.map { Text("\(audiobookTime(max(0, $0 - absolutePosition).rounded(.up))) left in book") }
+        let chapterTime = hasChapters ? duration.map { Text("\(audiobookTime(max(0, $0 - position).rounded(.up))) left in chapter") } : nil
         return VStack(spacing: 0) {
-            if let duration = playback.duration {
-                seekBar(position: position, duration: duration, markers: markers)
+            if let duration {
+                seekBar(chapter: chapter, position: position, duration: duration)
             }
             HStack {
                 Text(audiobookTime(position))
                 Spacer()
-                if let duration = playback.duration {
+                if let duration {
                     Text(audiobookTime(duration))
                 }
             }
             .font(.subheadline.monospacedDigit())
             .foregroundStyle(.secondary)
-            .accessibilityHidden(playback.duration != nil)
+            .accessibilityHidden(duration != nil)
 
             if bookTime != nil || chapterTime != nil {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
-                        bookTime
-                        if bookTime != nil && chapterTime != nil { Spacer(minLength: 0) }
                         chapterTime
+                        if bookTime != nil && chapterTime != nil { Spacer(minLength: 0) }
+                        bookTime
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        bookTime
                         chapterTime
+                        bookTime
                     }
                 }
                 .font(.caption.monospacedDigit())
@@ -358,8 +342,7 @@ struct PlayerView: View {
         }
     }
 
-    private func seekBar(position: TimeInterval, duration: TimeInterval,
-                         markers: [Book.ChapterMarker]) -> some View {
+    private func seekBar(chapter: ChapterSpan, position: TimeInterval, duration: TimeInterval) -> some View {
         let thumbSize: CGFloat = 16
         return GeometryReader { geometry in
             let trackWidth = max(1, geometry.size.width - thumbSize)
@@ -374,14 +357,6 @@ struct PlayerView: View {
                     .fill(.tint)
                     .frame(width: offset, height: 6)
                     .padding(.leading, thumbSize / 2)
-                ForEach(markers.filter { $0.hasValidStart(duration: duration) }) { marker in
-                    Capsule()
-                        .fill(.primary.opacity(0.8))
-                        .frame(width: 2, height: 12)
-                        .padding(.leading, thumbSize / 2 - 1 + trackWidth * (marker.start / duration))
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
                 Circle()
                     .fill(.tint)
                     .frame(width: thumbSize, height: thumbSize)
@@ -396,27 +371,27 @@ struct PlayerView: View {
                             preview = nil
                             return
                         }
-                        preview = scrubPosition(at: value.location.x - geometry.frame(in: .global).minX,
-                                                inset: thumbSize / 2, width: trackWidth,
-                                                duration: duration)
+                        let elapsed = scrubPosition(at: value.location.x - geometry.frame(in: .global).minX,
+                                                    inset: thumbSize / 2, width: trackWidth, duration: duration)
+                        preview = ScrubPreview(chapter: chapter, elapsed: elapsed)
                     }
                     .onEnded { value in
                         guard isScrubGesture(value) else { return }
-                        playback.seek(to: scrubPosition(at: value.location.x - geometry.frame(in: .global).minX,
-                                                        inset: thumbSize / 2,
-                                                        width: trackWidth, duration: duration))
+                        let elapsed = scrubPosition(at: value.location.x - geometry.frame(in: .global).minX,
+                                                    inset: thumbSize / 2, width: trackWidth, duration: duration)
+                        playback.seek(to: chapter.absolutePosition(at: elapsed))
                     }
             )
         }
         .frame(height: 44)
         .accessibilityElement()
-        .accessibilityLabel("Listening position")
+        .accessibilityLabel(chapter.number == nil ? "Listening position" : "Chapter position")
         .accessibilityValue("\(audiobookTime(position)) of \(audiobookTime(duration))")
         .accessibilityAdjustableAction { direction in
             let step = max(PlaybackTime.skipInterval, duration / 20)
             switch direction {
-            case .increment: playback.skip(by: step)
-            case .decrement: playback.skip(by: -step)
+            case .increment: playback.seek(to: chapter.absolutePosition(at: position + step))
+            case .decrement: playback.seek(to: chapter.absolutePosition(at: position - step))
             @unknown default: break
             }
         }
@@ -435,7 +410,9 @@ struct PlayerView: View {
     }
 
     private var primaryControls: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 8) {
+            chapterButton("backward.end.fill", label: "Previous chapter", action: playback.jumpToPreviousChapter)
+                .disabled(!playback.canJumpToPreviousChapter)
             shortSkip("gobackward.15", by: -PlaybackTime.skipInterval,
                       accessibilityLabel: "Back 15 seconds")
 
@@ -452,7 +429,20 @@ struct PlayerView: View {
 
             shortSkip("goforward.15", by: PlaybackTime.skipInterval,
                       accessibilityLabel: "Forward 15 seconds")
+            chapterButton("forward.end.fill", label: "Next chapter", action: playback.jumpToNextChapter)
+                .disabled(!playback.canJumpToNextChapter)
         }
+    }
+
+    private func chapterButton(_ symbol: String, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.title2.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 56)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(label)
     }
 
     private func shortSkip(_ symbol: String, by offset: TimeInterval,
@@ -470,49 +460,6 @@ struct PlayerView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
     }
-
-    private var longerSkips: some View {
-        let backFive = skipButton("−5 min", by: -300, accessibilityLabel: "Back 5 minutes")
-        let backOne = skipButton("−1 min", by: -60, accessibilityLabel: "Back 1 minute")
-        let forwardOne = skipButton("+1 min", by: 60, accessibilityLabel: "Forward 1 minute")
-        let forwardFive = skipButton("+5 min", by: 300, accessibilityLabel: "Forward 5 minutes")
-
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                backFive
-                backOne
-                forwardOne
-                forwardFive
-            }
-            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                GridRow {
-                    backOne
-                    forwardOne
-                }
-                GridRow {
-                    backFive
-                    forwardFive
-                }
-            }
-        }
-    }
-
-    private func skipButton(_ title: LocalizedStringKey, by offset: TimeInterval,
-                            accessibilityLabel: LocalizedStringKey) -> some View {
-        Button {
-            playback.skip(by: offset)
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(.medium).monospacedDigit())
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 10)
-                .frame(minWidth: 44, minHeight: 44)
-                .background(.quaternary, in: Capsule())
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(accessibilityLabel)
-    }
 }
 
 private struct ListeningHistoryView: View {
@@ -521,9 +468,7 @@ private struct ListeningHistoryView: View {
     let playback: PlaybackController
     @Environment(\.dismiss) private var dismiss
 
-    private var entries: [Book.ListeningHistoryEntry] {
-        library.books.first { $0.id == bookID }?.listeningHistory ?? []
-    }
+    private var book: Book? { library.books.first { $0.id == bookID } }
 
     private var canJump: Bool {
         if case .ready(let book) = playback.selection { return book.id == bookID }
@@ -533,29 +478,16 @@ private struct ListeningHistoryView: View {
     var body: some View {
         NavigationStack {
             List {
-                if entries.isEmpty {
-                    Text("No listening history yet.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(entries) { entry in
-                    Button {
-                        playback.jump(to: entry.position, in: bookID)
-                        dismiss()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(audiobookTime(entry.position))
-                                .font(.headline.monospacedDigit())
-                            Text(reason(for: entry.kind))
-                            Text(entry.timestamp.formatted(date: .abbreviated, time: .shortened))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                if let book {
+                    let timeline = playback.chapterTimeline(for: book)
+                    let blocks = ListeningHistoryBlock.recentBlocks(from: book.listeningHistory ?? [], timeline: timeline)
+                    if blocks.isEmpty {
+                        Text("No listening history yet.")
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!canJump)
-                    .accessibilityHint("Jump to this position")
+                    ForEach(blocks) { block in
+                        historyBlock(block, timeline: timeline)
+                    }
                 }
             }
             .navigationTitle("Listening History")
@@ -568,10 +500,106 @@ private struct ListeningHistoryView: View {
         }
     }
 
-    private func reason(for kind: Book.ListeningHistoryEntry.Kind) -> LocalizedStringKey {
+    private func historyBlock(_ block: ListeningHistoryBlock, timeline: ChapterTimeline) -> some View {
+        let endpoints = [block.start, block.stop].compactMap { $0 }
+        let primaryEntries = block.entries.filter { endpoints.contains($0) || $0.kind == .beforeJump }
+        let details = block.entries.filter { !primaryEntries.contains($0) }
+        let hasJump = primaryEntries.contains { $0.kind == .beforeJump }
+        let first = primaryEntries[0]
+        let chapter = timeline.chapter(at: first.position)
+        let sameChapter = primaryEntries.allSatisfy { timeline.chapter(at: $0.position) == chapter }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(dateRange(for: block))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if sameChapter {
+                Text(chapterLabel(chapter))
+                    .font(.headline)
+            }
+            if sameChapter && !hasJump {
+                HStack(spacing: 16) {
+                    ForEach(primaryEntries) { entry in
+                        historyEntryButton(entry, timeline: timeline, showsChapter: false)
+                    }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                ForEach(primaryEntries) { entry in
+                    historyEntryButton(entry, timeline: timeline, showsChapter: !sameChapter,
+                                       showsTimestamp: primaryEntries.count > 1 && entry.kind == .beforeJump)
+                }
+            }
+            if !details.isEmpty {
+                DisclosureGroup("Pause and resume details") {
+                    ForEach(details) { entry in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(entry.timestamp.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            historyEntryButton(entry, timeline: timeline, showsChapter: true)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+                .font(.subheadline)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func historyEntryButton(_ entry: Book.ListeningHistoryEntry, timeline: ChapterTimeline,
+                                    showsChapter: Bool, showsTimestamp: Bool = false) -> some View {
+        let chapter = timeline.chapter(at: entry.position)
+        let elapsed = audiobookTime(chapter.elapsed(at: entry.position))
+        return Button {
+            playback.jump(to: entry.position, in: bookID)
+            dismiss()
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(reason(for: entry.kind))
+                    if showsTimestamp {
+                        Text(entry.timestamp.formatted(date: .abbreviated, time: .shortened))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                if showsChapter {
+                    Text(chapterLabel(chapter))
+                        .font(.headline)
+                }
+                Text(elapsed)
+                    .font(.body.weight(.medium).monospacedDigit())
+                    .foregroundStyle(.tint)
+            }
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canJump)
+        .accessibilityLabel("\(reason(for: entry.kind)), \(chapterLabel(chapter)), \(elapsed)")
+        .accessibilityHint("Jump to this position")
+    }
+
+    private func chapterLabel(_ chapter: ChapterSpan) -> String {
+        if let number = chapter.number { return "Chapter \(number) · \(chapter.title)" }
+        return chapter.title
+    }
+
+    private func dateRange(for block: ListeningHistoryBlock) -> String {
+        guard let first = block.entries.first, let last = block.entries.last else { return "" }
+        let start = first.timestamp.formatted(date: .abbreviated, time: .shortened)
+        guard first.id != last.id else { return start }
+        let sameDay = Calendar.current.isDate(first.timestamp, inSameDayAs: last.timestamp)
+        let end = last.timestamp.formatted(date: sameDay ? .omitted : .abbreviated, time: .shortened)
+        return "\(start) – \(end)"
+    }
+
+    private func reason(for kind: Book.ListeningHistoryEntry.Kind) -> String {
         switch kind {
-        case .sessionStarted: "Playback started"
-        case .sessionStopped: "Playback stopped"
+        case .sessionStarted: "Started"
+        case .sessionStopped: "Stopped"
         case .sleepTimerStopped: "Sleep timer stopped playback"
         case .beforeJump: "Before a jump"
         }

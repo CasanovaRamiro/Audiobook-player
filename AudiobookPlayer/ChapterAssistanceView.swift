@@ -266,6 +266,7 @@ struct ChapterReviewView: View {
             try library.applyChapterSuggestions(suggestions, confirmed: confirmed, replacing: replacing,
                                                 embeddedMarkers: embeddedMarkers, playbackDuration: playbackDuration,
                                                 for: bookID)
+            playback.chapterMarkersDidChange(for: bookID)
             dismiss()
         } catch {
             issue = error.localizedDescription
