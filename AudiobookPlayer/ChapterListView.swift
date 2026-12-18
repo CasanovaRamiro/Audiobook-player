@@ -10,22 +10,12 @@ struct ChapterProgress {
     var numberLabel: Text { Text("Chapter \(number) of \(total)") }
 
     init?(book: Book, position: TimeInterval, duration: TimeInterval?, embeddedMarkers: [Book.ChapterMarker]) {
-        if let chapters = book.chapters {
-            guard let chapter = book.chapter(at: position) else { return nil }
-            number = chapter.index + 1
-            total = chapters.count
-            title = chapters[chapter.index].title
-        } else {
-            let duration = PlaybackTime.knownDuration(duration)
-            let markers = book.resolvedChapterMarkers(embedded: embeddedMarkers, duration: duration)
-                .filter { $0.hasValidStart(duration: duration) }
-                .sorted { $0.start < $1.start }
-            let position = PlaybackTime.clamp(position, duration: duration)
-            guard let index = markers.lastIndex(where: { $0.start <= position }) else { return nil }
-            number = index + 1
-            total = markers.count
-            title = markers[index].title
-        }
+        let timeline = ChapterTimeline(book: book, duration: duration, embeddedMarkers: embeddedMarkers)
+        let chapter = timeline.chapter(at: position)
+        guard let number = chapter.number else { return nil }
+        self.number = number
+        total = timeline.chapterCount
+        title = chapter.title
     }
 }
 
@@ -105,6 +95,7 @@ struct ChapterListView: View {
                         updated.append(marker)
                     }
                     try library.saveChapterMarkers(updated, for: bookID)
+                    playback.chapterMarkersDidChange(for: bookID)
                 }
             }
             .sheet(item: $assistance) { assistance in
@@ -279,6 +270,7 @@ struct ChapterListView: View {
     private func save(_ markers: [Book.ChapterMarker]) {
         do {
             try library.saveChapterMarkers(markers, for: bookID)
+            playback.chapterMarkersDidChange(for: bookID)
         } catch {
             issue = error.localizedDescription
         }
