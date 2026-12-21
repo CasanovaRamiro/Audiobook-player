@@ -12,12 +12,22 @@ import Testing
     #expect(PlaybackTime.clamp(.nan, duration: 90) == 0)
 }
 
-@Test func smartResumeUsesPauseThresholdsAndClampsToStart() {
-    #expect(PlaybackTime.resumePosition(90, pausedFor: 59.999) == 90)
-    #expect(PlaybackTime.resumePosition(90, pausedFor: 60) == 80)
-    #expect(PlaybackTime.resumePosition(90, pausedFor: 3599.999) == 80)
-    #expect(PlaybackTime.resumePosition(90, pausedFor: 3600) == 60)
-    #expect(PlaybackTime.resumePosition(5, pausedFor: 3600) == 0)
+@Test func resumeRewindsFiveSecondsWithinCurrentChapter() {
+    let book = Book(id: UUID(), title: "Book", audioFilePath: "Audio/book.m4b", duration: 300)
+    let wholeBook = ChapterTimeline(book: book, duration: nil, embeddedMarkers: [])
+    #expect(wholeBook.resumePosition(at: 90) == 85)
+    #expect(wholeBook.resumePosition(at: 3) == 0)
+    #expect(wholeBook.resumePosition(at: 0) == 0)
+
+    let timeline = ChapterTimeline(book: book, duration: nil, embeddedMarkers: [
+        .init(title: "First", start: 20), .init(title: "Second", start: 120),
+    ])
+    #expect(timeline.resumePosition(at: 13) == 8)
+    #expect(timeline.resumePosition(at: 20) == 20)
+    #expect(timeline.resumePosition(at: 119) == 114)
+    #expect(timeline.resumePosition(at: 120) == 120)
+    #expect(timeline.resumePosition(at: 123) == 120)
+    #expect(timeline.resumePosition(at: 135) == 130)
 }
 
 @Test func chapterTimelineUsesAdjacentGroupedChapterStartsAndActualEnd() {
