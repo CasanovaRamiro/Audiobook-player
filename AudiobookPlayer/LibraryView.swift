@@ -9,7 +9,6 @@ struct LibraryView: View {
     let library: LibraryStore
     let playback: PlaybackController
     @Binding var appearance: AppAppearance
-    @AppStorage(PlaybackController.smartRewindKey) private var smartRewindEnabled = false
 
     @State private var creatingFolder = false
     @State private var choosingFile = false
@@ -61,7 +60,6 @@ struct LibraryView: View {
                                 showingCollections = true
                             }
                         }
-                        Toggle("Smart Rewind", isOn: $smartRewindEnabled)
                         Section("Library Backup") {
                             if case .ready = library.catalog {
                                 Button("Export Backup…") { exportBackup() }

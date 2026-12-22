@@ -23,13 +23,13 @@
 - Paste and edit chapter suggestions offline. Apply only chapters with verified start times. Keep untimed chapters as drafts. Preserve existing markers unless the owner explicitly chooses to replace them.
 
 - Keep recent listening history for each book across launches. Record playback starts, playback stops, sleep timer stops, and the position immediately before a major jump. Open **Listening History** from the player to see the current book's entries and select a position.
-- A chapter or history selection is a major jump when it moves playback. A committed scrub or corresponding accessibility adjustment is a major jump when the actual movement after clamping is at least 30 seconds. Routine 15-second skips and automatic Smart Rewind do not add jump entries.
-- Offer **Undo Jump** directly in the player after a major jump. The pre-jump position stays in history after Undo expires. Selecting a history entry and using Undo are explicit seeks. They land at the selected position, clear Smart Rewind's pause timestamp, and preserve the playing or paused state.
+- A chapter or history selection is a major jump when it moves playback. A committed scrub or corresponding accessibility adjustment is a major jump when the actual movement after clamping is at least 30 seconds. Routine 15-second skips and automatic resume rewinds do not add jump entries.
+- Offer **Undo Jump** directly in the player after a major jump. The pre-jump position stays in history after Undo expires. Selecting a history entry and using Undo are explicit seeks. They land at the selected position, clear the previous pause, and preserve the playing or paused state.
 
 - Offer **End of chapter** in the sleep timer when the current chapter has a known end. Use saved or embedded single-file markers and grouped chapter file boundaries. Pause and save progress at the boundary. Fade out during the final five seconds, support locked playback, and clear the timer on app quit.
 - Seeking or skipping with **End of chapter** active targets the destination chapter’s end. **Add 5 minutes** switches to a five-minute countdown from the tap.
 
-- Offer a Smart Rewind setting. When enabled, resume at the saved position after a pause shorter than one minute, rewind 10 seconds after one minute to under one hour, and rewind 30 seconds after an hour or more. Clamp to the start of the book and apply once per resume. Explicit seeks and chapter jumps use the selected position. Sleep timer stops use the same rule.
+- Resume five seconds before the position where playback paused, regardless of pause length. Clamp to the start of the current chapter when known, or the beginning of the book otherwise. Apply once per resume, including after sleep timer stops. Remove the Smart Rewind setting. The owner uses manual skips for longer rewinds. Explicit seeks and chapter jumps use the selected position.
 
 - Show embedded M4B chapters and start with an empty list when no chapters are embedded. In a single-file book, mark the current position or enter a timestamp, then edit or delete any marker. Save edits in the app and preserve the audio file.
 - Show a Chapters list with names and start times. A chapter jump preserves the current playing or paused state. Preserve grouped MP3 playback, chapter order, and saved positions.
@@ -129,7 +129,7 @@
 
 - The chapter timer waits while playback is paused. It clears if a seek lands where no chapter end is known or if another book opens.
 
-- Smart Rewind defaults to off. Each book's pause time persists with its saved position, so the rule can apply after switching books or reopening the app.
+- Each book's pause time persists with its saved position, so the resume rewind also applies after switching books or reopening the app.
 
 - The Chapters list shows markers in start-time order. Times can be entered as seconds, minutes and seconds, or hours, minutes, and seconds.
 
@@ -172,7 +172,8 @@ These translate the user's description into observable checks. The approved impl
 - Choose to replace an existing list, cancel at the confirmation, then retry and confirm. Check that the resulting list contains the verified suggestions and that playback and saved position behave as before.
 
 - Play and pause a book, then let a sleep timer stop active playback. Open **Listening History** and check that the newest entries show their positions, date and time, and reasons. Check that a different book has its own entries and that entries survive reopening the app.
-- Use a major jump and immediately select **Undo Jump**. Let Undo expire after another jump, then return to the pre-jump position from history. Check that 15-second skips and scrubs clamped to less than 30 seconds leave no jump entries. With Smart Rewind enabled, select a history entry while paused, then play from that exact position.
+- Use a major jump and immediately select **Undo Jump**. Let Undo expire after another jump, then return to the pre-jump position from history. Check that 15-second skips and scrubs clamped to less than 30 seconds leave no jump entries. Select a history entry while paused, then play from that exact position.
+- Pause and resume after short and long pauses. Confirm playback starts five seconds before the paused position, or at the current chapter start if closer. Repeat with the lock-screen controls and Continue listening after reopening the app. Check an exact chapter start and a book without chapters.
 
 - Import a supported sample M4B from Files and find it in the library.
 - Play and pause the imported book.

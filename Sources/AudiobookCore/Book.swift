@@ -198,6 +198,11 @@ public struct ChapterTimeline: Equatable, Sendable {
         return spans.last { $0.start <= position } ?? spans[0]
     }
 
+    public func resumePosition(at position: TimeInterval) -> TimeInterval {
+        let position = PlaybackTime.clamp(position, duration: spans.last?.end)
+        return max(chapter(at: position).start, position - 5)
+    }
+
     public func previousChapter(at position: TimeInterval) -> ChapterSpan? {
         let current = chapter(at: position)
         return spans.last { $0.number != nil && $0.start < current.start }
@@ -265,15 +270,6 @@ public enum PlaybackTime {
         let position = position.isFinite ? max(0, position) : 0
         guard let duration = knownDuration(duration) else { return position }
         return min(position, duration)
-    }
-
-    public static func resumePosition(_ position: TimeInterval, pausedFor elapsed: TimeInterval) -> TimeInterval {
-        let rewind: TimeInterval = switch elapsed {
-        case 3600...: 30
-        case 60...: 10
-        default: 0
-        }
-        return clamp(position - rewind, duration: nil)
     }
 
     public static func knownDuration(_ duration: TimeInterval?) -> TimeInterval? {
